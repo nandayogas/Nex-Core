@@ -773,11 +773,18 @@ impl FromRequestParts<ServerEngine> for SessionOnly {
 async fn record_requests(State(engine): State<ServerEngine>, req: Request, next: Next) -> Response {
     let method = req.method().as_str().to_string();
     let path = req.uri().path().to_string();
+    let client = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip().to_string())
+        .unwrap_or_default();
     let start = Instant::now();
     let res = next.run(req).await;
     if path != "/api/requests" {
         let ms = start.elapsed().as_millis() as u64;
-        engine.requests().push(&method, &path, res.status().as_u16(), ms);
+        engine
+            .requests()
+            .push(&client, &method, &path, res.status().as_u16(), ms);
     }
     res
 }
@@ -816,6 +823,10 @@ async fn api_docs(_auth: Authed) -> Json<serde_json::Value> {
             item("POST", "/api/db/set", "sesi", "body {\"collection\",\"key\",\"value\"}"),
             item("POST", "/api/db/delete", "sesi", "body {\"collection\",\"key\"}"),
             item("GET", "/api/ws/echo?token=", "sesi", "WebSocket echo"),
+            item("GET", "/api/clients", "baca", "IP aktif 5 menit terakhir"),
+            item("GET", "/api/sessions", "sesi", "sesi login aktif"),
+            item("POST", "/api/sessions/revoke", "sesi", "body {\"id\":\"...\"}"),
+            item("POST", "/api/sessions/revoke-others", "sesi", "cabut sesi lain"),
             item("GET", "/api/tokens", "sesi", "daftar API token"),
             item("POST", "/api/tokens", "sesi", "body {\"name\":\"laptop\",\"days\":30}"),
             item("POST", "/api/tokens/revoke", "sesi", "body {\"id\":1}")
@@ -992,6 +1003,59 @@ async fn echo_session(mut socket: WebSocket, engine: ServerEngine) {
     }
 }
 
+// ---------- Fase 7: kelola sesi dan monitoring koneksi ----------
+
+#[derive(Deserialize)]
+struct SessionId {
+    id: String,
+}
+
+fn session_failure(e: AuthError) -> Response {
+    error!(error = ?e, "kesalahan sesi");
+    error_response(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan internal")
+}
+
+async fn sessions_list(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    headers: HeaderMap,
+) -> Response {
+    let token = bearer_token(&headers).unwrap_or_default();
+    match engine.auth().list_sessions(&token) {
+        Ok(sessions) => Json(json!({ "sessions": sessions })).into_response(),
+        Err(e) => session_failure(e),
+    }
+}
+
+async fn sessions_revoke(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Json(req): Json<SessionId>,
+) -> Response {
+    match engine.auth().revoke_session(&req.id) {
+        Ok(true) => Json(json!({ "revoked": req.id })).into_response(),
+        Ok(false) => error_response(StatusCode::NOT_FOUND, "sesi tidak ditemukan"),
+        Err(e) => session_failure(e),
+    }
+}
+
+async fn sessions_revoke_others(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    headers: HeaderMap,
+) -> Response {
+    let token = bearer_token(&headers).unwrap_or_default();
+    match engine.auth().revoke_other_sessions(&token) {
+        Ok(count) => Json(json!({ "revoked": count })).into_response(),
+        Err(e) => session_failure(e),
+    }
+}
+
+/// IP yang aktif 5 menit terakhir.
+async fn clients_list(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    Json(json!({ "clients": engine.requests().clients(5 * 60 * 1000) })).into_response()
+}
+
 pub fn router(engine: ServerEngine) -> Router {
     Router::new()
         .route("/", get(dashboard))
@@ -1023,6 +1087,10 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/db/set", post(db_set))
         .route("/api/db/delete", post(db_delete))
         .route("/api/ws/echo", get(ws_echo))
+        .route("/api/sessions", get(sessions_list))
+        .route("/api/sessions/revoke", post(sessions_revoke))
+        .route("/api/sessions/revoke-others", post(sessions_revoke_others))
+        .route("/api/clients", get(clients_list))
         .route("/api/requests", get(requests_list))
         .route("/api/docs", get(api_docs))
         .route("/api/tokens", get(tokens_list).post(tokens_create))

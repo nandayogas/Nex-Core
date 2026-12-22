@@ -21,6 +21,7 @@ Sesuai PRD, fase dikerjakan berurutan. Status di bawah sesuai isi kode saat ini.
 - App Manager: lihat dan nyalakan atau matikan layanan.
 - Developer Tools (Android): tab untuk menguji endpoint.
 - Fase 6, sebagian: log 200 request terakhir, API token baca saja (bisa dicabut, maksimal 365 hari), dokumentasi API di `/api/docs`, database key-value di `/api/db`, dan WebSocket echo di `/api/ws/echo`.
+- Fase 7, sebagian: kelola sesi (lihat dan cabut) serta daftar IP yang aktif di API.
 - Network Center (Android): IP Wi-Fi perangkat, traffic hari ini, switch akses LAN, dan port server.
 - Dashboard (Android): RAM, storage, jumlah core, dan kecepatan jaringan perangkat (dari TrafficStats).
 
@@ -41,7 +42,7 @@ Sesuai PRD, fase dikerjakan berurutan. Status di bawah sesuai isi kode saat ini.
 - Fase 4: pencarian file, filter jenis file, preview, sharing, dan pindah file sebagai operasi terpisah.
 - Fase 5: pengaturan port dan hostname per situs.
 - Fase 6: endpoint kustom, serta layar database dan WebSocket di Android.
-- Fase 7: HTTPS, remote access, otorisasi perangkat, monitoring koneksi, kelola sesi.
+- Fase 7: HTTPS, remote access, otorisasi perangkat, dan layar monitoring di Android.
 - Fase 8: perilaku adaptif (RAM, CPU, suhu, baterai).
 - Fase 9: APK release, uji performa dan keamanan, panduan instalasi, dan backup.
 

@@ -84,6 +84,8 @@ private val QUICK_PATHS = listOf(
     "/api/docs",
     "/api/tokens",
     "/api/db",
+    "/api/clients",
+    "/api/sessions",
 )
 
 @Composable

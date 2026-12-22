@@ -250,6 +250,66 @@ impl AuthStore {
     }
 }
 
+// ---------- Kelola sesi ----------
+
+const SESSION_ID_LEN: usize = 12;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionInfo {
+    /// Potongan awal hash token. Bukan token, jadi aman ditampilkan.
+    pub id: String,
+    pub expires_ms: i64,
+    pub current: bool,
+}
+
+impl AuthStore {
+    pub fn list_sessions(&self, current_token: &str) -> Result<Vec<SessionInfo>, AuthError> {
+        let current = sha256_hex(current_token);
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare(
+                "SELECT token_hash, expires_ms FROM sessions
+                 WHERE revoked = 0 AND expires_ms > ?1 ORDER BY expires_ms",
+            )
+            .map_err(internal)?;
+        let rows = stmt
+            .query_map(params![now_ms()], |r| {
+                let hash: String = r.get(0)?;
+                Ok(SessionInfo {
+                    id: hash.chars().take(SESSION_ID_LEN).collect(),
+                    expires_ms: r.get(1)?,
+                    current: hash == current,
+                })
+            })
+            .map_err(internal)?;
+        let list = rows.collect::<Result<Vec<_>, _>>().map_err(internal);
+        list
+    }
+
+    pub fn revoke_session(&self, id: &str) -> Result<bool, AuthError> {
+        if id.len() != SESSION_ID_LEN || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Ok(false);
+        }
+        let conn = self.conn();
+        let n = conn
+            .execute(
+                "UPDATE sessions SET revoked = 1 WHERE substr(token_hash, 1, 12) = ?1 AND revoked = 0",
+                params![id],
+            )
+            .map_err(internal)?;
+        Ok(n > 0)
+    }
+
+    pub fn revoke_other_sessions(&self, current_token: &str) -> Result<usize, AuthError> {
+        let conn = self.conn();
+        conn.execute(
+            "UPDATE sessions SET revoked = 1 WHERE token_hash <> ?1 AND revoked = 0",
+            params![sha256_hex(current_token)],
+        )
+        .map_err(internal)
+    }
+}
+
 // ---------- API token (baca saja) ----------
 
 pub const API_TOKEN_PREFIX: &str = "nex_";
