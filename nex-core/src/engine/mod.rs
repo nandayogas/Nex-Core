@@ -36,6 +36,8 @@ pub struct StatusView {
     pub state: ServerState,
     pub addr: String,
     pub last_error: Option<String>,
+    /// Lama server berjalan sejak Start terakhir; kosong jika tidak RUNNING.
+    pub uptime_secs: Option<u64>,
 }
 
 struct Inner {
@@ -43,6 +45,7 @@ struct Inner {
     shutdown: Option<oneshot::Sender<()>>,
     task: Option<JoinHandle<()>>,
     last_error: Option<String>,
+    started: Option<std::time::Instant>,
 }
 
 #[derive(Clone)]
@@ -116,6 +119,7 @@ impl ServerEngine {
                 shutdown: None,
                 task: None,
                 last_error: None,
+                started: None,
             })),
             addr,
             logs: Arc::new(logs),
@@ -147,6 +151,10 @@ impl ServerEngine {
             state: g.state,
             addr: self.addr.to_string(),
             last_error: g.last_error.clone(),
+            uptime_secs: match g.state {
+                ServerState::Running => g.started.map(|t| t.elapsed().as_secs()),
+                _ => None,
+            },
         }
     }
 
@@ -246,6 +254,7 @@ impl ServerEngine {
         g.shutdown = Some(tx);
         g.task = Some(task);
         g.state = ServerState::Running;
+        g.started = Some(std::time::Instant::now());
         self.logs.push("INFO", format!("server RUNNING di {}", self.addr));
         info!(addr = %self.addr, "server RUNNING");
         Ok(())

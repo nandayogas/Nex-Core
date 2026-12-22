@@ -104,6 +104,7 @@ fun ServerScreen() {
     var state by remember { mutableStateOf("TIDAK DIKETAHUI") }
     var addr by remember { mutableStateOf(BIND_ADDR) }
     var lastError by remember { mutableStateOf<String?>(null) }
+    var uptime by remember { mutableStateOf<Long?>(null) }
     var logs by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var device by remember { mutableStateOf<DeviceInfo?>(null) }
@@ -129,6 +130,7 @@ fun ServerScreen() {
         }
         val status = JSONObject(NativeBridge.nativeStatus())
         state = status.optString("state")
+        uptime = if (status.isNull("uptime_secs")) null else status.optLong("uptime_secs")
         if (!status.isNull("addr")) addr = status.optString("addr")
         lastError = if (status.isNull("last_error")) null else status.optString("last_error")
 
@@ -237,6 +239,7 @@ fun ServerScreen() {
                         serverState = state,
                         address = if (state == "RUNNING") addr else null,
                         lastError = lastError,
+                        uptimeSecs = uptime,
                         device = device,
                         logs = logs,
                         onStart = { startServer() },
