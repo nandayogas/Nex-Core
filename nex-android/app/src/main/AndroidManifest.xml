@@ -3,6 +3,11 @@
 
     <!-- Socket server butuh izin internet, walau hanya bind ke loopback atau LAN. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Foreground Service agar server tetap hidup saat aplikasi ditutup. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Notifikasi persisten yang menunjukkan server aktif (Android 13+). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:label="NEX VPS"
@@ -16,6 +21,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".ServerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Menjalankan server pribadi NEX VPS di perangkat ini" />
+        </service>
     </application>
 
 </manifest>

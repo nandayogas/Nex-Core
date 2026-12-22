@@ -1,5 +1,8 @@
 package com.nex.vps
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,16 +24,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -43,6 +42,11 @@ class MainActivity : ComponentActivity() {
         // Database log harus di folder aplikasi yang pasti bisa ditulis.
         if (NativeBridge.isLoaded) {
             NativeBridge.nativeInit(File(filesDir, "nex.db").absolutePath)
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100)
         }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -62,7 +66,6 @@ fun ServerScreen() {
     var logs by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var device by remember { mutableStateOf<DeviceInfo?>(null) }
-    val scope = rememberCoroutineScope()
 
     fun refresh() {
         if (!NativeBridge.isLoaded) {
@@ -78,16 +81,6 @@ fun ServerScreen() {
         logs = (0 until arr.length()).joinToString("\n") { i ->
             val item = arr.getJSONObject(i)
             "${item.optString("level")}  ${item.optString("message")}"
-        }
-    }
-
-    fun runNative(failText: String, action: () -> Boolean) {
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                if (NativeBridge.isLoaded) action() else false
-            }
-            message = if (ok) "" else failText
-            refresh()
         }
     }
 
@@ -124,12 +117,14 @@ fun ServerScreen() {
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
-                runNative("Gagal start server. Lihat log.") { NativeBridge.nativeStart(BIND_ADDR) }
+                message = ""
+                ServerService.start(context, BIND_ADDR)
             }) {
                 Text("Start")
             }
             Button(onClick = {
-                runNative("Gagal stop server. Lihat log.") { NativeBridge.nativeStop() }
+                message = ""
+                ServerService.stop(context)
             }) {
                 Text("Stop")
             }

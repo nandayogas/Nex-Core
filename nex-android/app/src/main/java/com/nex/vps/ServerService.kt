@@ -1,0 +1,108 @@
+package com.nex.vps
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import java.io.File
+
+/**
+ * Foreground Service: menjaga proses tetap hidup saat aplikasi ditutup,
+ * selama server berjalan. Notifikasi persisten menunjukkan server aktif.
+ */
+class ServerService : Service() {
+
+    override fun onCreate() {
+        super.onCreate()
+        // Service bisa dijalankan tanpa Activity (misalnya setelah restart), jadi init DB di sini juga.
+        if (NativeBridge.isLoaded) {
+            NativeBridge.nativeInit(File(filesDir, "nex.db").absolutePath)
+        }
+        createChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> {
+                val bind = intent.getStringExtra(EXTRA_BIND) ?: DEFAULT_BIND
+                // Harus dipanggil dalam 5 detik setelah startForegroundService.
+                goForeground("Menjalankan server di $bind")
+                Thread {
+                    val ok = NativeBridge.isLoaded && NativeBridge.nativeStart(bind)
+                    // Jika gagal dan server memang tidak berjalan, lepas notifikasi.
+                    if (!ok && !isRunning()) {
+                        stopForegroundCompat()
+                        stopSelf()
+                    }
+                }.start()
+            }
+            ACTION_STOP -> {
+                Thread {
+                    if (NativeBridge.isLoaded) NativeBridge.nativeStop()
+                    stopForegroundCompat()
+                    stopSelf()
+                }.start()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun isRunning(): Boolean =
+        NativeBridge.isLoaded && NativeBridge.nativeStatus().contains("\"state\":\"RUNNING\"")
+
+    private fun goForeground(text: String) {
+        val notification = buildNotification(text)
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+    }
+
+    private fun stopForegroundCompat() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    private fun buildNotification(text: String): Notification =
+        Notification.Builder(this, CHANNEL_ID)
+            .setContentTitle("NEX VPS")
+            .setContentText(text)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setOngoing(true)
+            .build()
+
+    private fun createChannel() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Server NEX VPS", NotificationManager.IMPORTANCE_LOW)
+        )
+    }
+
+    companion object {
+        const val ACTION_START = "com.nex.vps.START"
+        const val ACTION_STOP = "com.nex.vps.STOP"
+        const val EXTRA_BIND = "bind"
+        private const val DEFAULT_BIND = "127.0.0.1:8080"
+        private const val CHANNEL_ID = "nex_server"
+        private const val NOTIF_ID = 1
+
+        fun start(context: Context, bind: String) {
+            val intent = Intent(context, ServerService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_BIND, bind)
+            context.startForegroundService(intent)
+        }
+
+        fun stop(context: Context) {
+            val intent = Intent(context, ServerService::class.java).setAction(ACTION_STOP)
+            context.startService(intent)
+        }
+    }
+}
