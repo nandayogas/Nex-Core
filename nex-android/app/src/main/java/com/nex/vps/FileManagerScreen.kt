@@ -245,7 +245,7 @@ private fun EntryRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .clickable(enabled = entry.isDir, onClick = onOpen)
+            .clickable(onClick = onOpen)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -336,6 +336,8 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
     // Pencarian hanya di folder yang sedang dibuka, dan dikosongkan saat pindah folder.
     var query by remember(path) { mutableStateOf("") }
     var sortBySize by remember { mutableStateOf(false) }
+    var kind by remember { mutableStateOf(0) }
+    var previewTarget by remember(path) { mutableStateOf<FileItem?>(null) }
 
     // Semua request jaringan jalan di thread IO; hasil dan error dikembalikan ke UI.
     fun <T> call(work: () -> T, onOk: (T) -> Unit) {
@@ -410,7 +412,7 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
     }
 
     val loaded = if (loadedFor == path to reloadKey) entries else emptyList()
-    val matched = loaded.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    val matched = loaded.filter { it.name.contains(query.trim(), ignoreCase = true) && matchesKind(it, kind) }
     // Urutan nama datang dari server. Urut ukuran: folder tetap di atas, file terbesar dulu.
     val visible = if (sortBySize) {
         matched.sortedWith(compareByDescending<FileItem> { it.isDir }.thenByDescending { it.size })
@@ -662,6 +664,15 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
         TextButton(onClick = { sortBySize = !sortBySize }) {
             Text(if (sortBySize) "Urut: ukuran" else "Urut: nama")
         }
+        TextButton(onClick = { kind = (kind + 1) % FILTER_LABELS.size }) {
+            Text("Filter: ${FILTER_LABELS[kind]}")
+        }
+        val tokenNow = token
+        previewTarget?.let { item ->
+            if (tokenNow != null) {
+                FilePreviewDialog(base, tokenNow, joinPath(path, item.name), item) { previewTarget = null }
+            }
+        }
 
         if (busy || loading) Text(progress ?: "Memproses...", style = MaterialTheme.typography.bodySmall, color = NexColors.TextSecondary)
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -676,7 +687,7 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
             items(visible) { entry ->
                 EntryRow(
                     entry = entry,
-                    onOpen = { path = joinPath(path, entry.name) },
+                    onOpen = { if (entry.isDir) path = joinPath(path, entry.name) else previewTarget = entry },
                     onRename = {
                         renameText = entry.name
                         renameTarget = entry
