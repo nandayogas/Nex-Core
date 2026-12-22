@@ -1,0 +1,624 @@
+use std::{net::SocketAddr, time::Duration};
+
+use axum::{
+    async_trait,
+    body::Body,
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        ConnectInfo, FromRequestParts, Path, Query, State,
+    },
+    http::{
+        header::{AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE},
+        request::Parts,
+        HeaderMap, HeaderValue, StatusCode,
+    },
+    response::{Html, IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tracing::error;
+use futures_util::StreamExt;
+use tokio::io::AsyncWriteExt;
+use tokio_util::io::ReaderStream;
+
+use crate::{
+    auth::{AuthError, SESSION_TTL_SECS},
+    engine::{ServerEngine, StatusView},
+    logs::LogEntry,
+    storage::{StorageError, MAX_UPLOAD_BYTES},
+};
+
+#[derive(Serialize)]
+struct Health {
+    status: &'static str,
+    version: &'static str,
+}
+
+#[derive(Deserialize)]
+struct Credentials {
+    password: String,
+}
+
+async fn health() -> Json<Health> {
+    Json(Health {
+        status: "ok",
+        version: env!("CARGO_PKG_VERSION"),
+    })
+}
+
+fn error_response(status: StatusCode, msg: &str) -> Response {
+    (status, Json(json!({ "error": msg }))).into_response()
+}
+
+fn auth_error(e: AuthError) -> Response {
+    match e {
+        AuthError::AlreadySetup => error_response(StatusCode::CONFLICT, "admin sudah disetup"),
+        AuthError::NotSetup => error_response(StatusCode::CONFLICT, "admin belum disetup"),
+        AuthError::WeakPassword => {
+            error_response(StatusCode::BAD_REQUEST, "password minimal 8 karakter")
+        }
+        AuthError::WrongPassword => error_response(StatusCode::UNAUTHORIZED, "password salah"),
+        AuthError::Locked { retry_after_secs } => (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({
+                "error": "terlalu banyak percobaan",
+                "retry_after": retry_after_secs
+            })),
+        )
+            .into_response(),
+        AuthError::Internal(msg) => {
+            // Detail disimpan di log server, tidak dikirim ke klien.
+            error!(error = %msg, "kesalahan autentikasi");
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan internal")
+        }
+    }
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+        .map(|t| t.trim().to_string())
+}
+
+/// Token untuk WebSocket, karena browser tidak bisa mengirim header Authorization di sana.
+fn query_token(parts: &Parts) -> Option<String> {
+    parts
+        .uri
+        .query()?
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("token="))
+        .map(|t| t.to_string())
+}
+
+/// Extractor: lolos hanya jika membawa sesi admin yang valid lewat header Authorization.
+/// Token di query string tidak diterima di sini, supaya tidak tercatat di log atau riwayat.
+pub struct Authed;
+
+fn check_session(token: Option<String>, engine: &ServerEngine) -> Result<(), Response> {
+    match token {
+        Some(t) if engine.auth().validate(&t) => Ok(()),
+        _ => Err(error_response(
+            StatusCode::UNAUTHORIZED,
+            "sesi tidak valid atau sudah habis",
+        )),
+    }
+}
+
+#[async_trait]
+impl FromRequestParts<ServerEngine> for Authed {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        engine: &ServerEngine,
+    ) -> Result<Self, Self::Rejection> {
+        check_session(bearer_token(&parts.headers), engine).map(|()| Authed)
+    }
+}
+
+/// Extractor khusus WebSocket. Browser tidak bisa mengirim header Authorization
+/// pada handshake WebSocket, jadi token boleh lewat `?token=` di rute ini saja.
+pub struct AuthedWs;
+
+#[async_trait]
+impl FromRequestParts<ServerEngine> for AuthedWs {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        engine: &ServerEngine,
+    ) -> Result<Self, Self::Rejection> {
+        let token = bearer_token(&parts.headers).or_else(|| query_token(parts));
+        check_session(token, engine).map(|()| AuthedWs)
+    }
+}
+
+async fn auth_state(State(engine): State<ServerEngine>) -> Response {
+    match engine.auth().is_setup() {
+        Ok(setup) => Json(json!({ "setup": setup })).into_response(),
+        Err(e) => auth_error(e),
+    }
+}
+
+async fn auth_setup(
+    State(engine): State<ServerEngine>,
+    Json(body): Json<Credentials>,
+) -> Response {
+    match engine.auth().setup(&body.password) {
+        Ok(()) => (StatusCode::CREATED, Json(json!({ "ok": true }))).into_response(),
+        Err(e) => auth_error(e),
+    }
+}
+
+async fn auth_login(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<Credentials>,
+) -> Response {
+    // Batas percobaan dihitung per IP peer, bukan global.
+    match engine.auth().login_from(&body.password, &peer.ip().to_string()) {
+        Ok(token) => Json(json!({
+            "token": token,
+            "expires_in": SESSION_TTL_SECS
+        }))
+        .into_response(),
+        Err(e) => auth_error(e),
+    }
+}
+
+async fn auth_logout(State(engine): State<ServerEngine>, headers: HeaderMap) -> Response {
+    if let Some(token) = bearer_token(&headers) {
+        if let Err(e) = engine.auth().logout(&token) {
+            return auth_error(e);
+        }
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+/// Halaman dashboard. Isinya tidak memuat data server; data diambil lewat API setelah login.
+const DASHBOARD_HTML: &str = include_str!("../../web/index.html");
+
+async fn dashboard() -> Html<&'static str> {
+    Html(DASHBOARD_HTML)
+}
+
+/// Status diambil langsung dari engine, bukan nilai tiruan.
+async fn status(_auth: Authed, State(engine): State<ServerEngine>) -> Json<StatusView> {
+    Json(engine.snapshot().await)
+}
+
+/// Log server nyata dari buffer engine, urut dari lama ke baru.
+async fn logs(_auth: Authed, State(engine): State<ServerEngine>) -> Json<Vec<LogEntry>> {
+    Json(engine.logs())
+}
+
+/// Upgrade ke WebSocket. Setelah terhubung, server mengirim snapshot tiap 2 detik.
+async fn ws_handler(
+    _auth: AuthedWs,
+    ws: WebSocketUpgrade,
+    State(engine): State<ServerEngine>,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| ws_session(socket, engine))
+}
+
+async fn ws_session(mut socket: WebSocket, engine: ServerEngine) {
+    let mut ticker = tokio::time::interval(Duration::from_secs(2));
+    let mut shutdown = engine.shutdown_signal();
+
+    loop {
+        tokio::select! {
+            _ = ticker.tick() => {
+                let payload = json!({
+                    "type": "snapshot",
+                    "status": engine.snapshot().await,
+                    "logs": engine.logs(),
+                });
+                if socket.send(Message::Text(payload.to_string())).await.is_err() {
+                    break;
+                }
+            }
+            incoming = socket.recv() => {
+                match incoming {
+                    None | Some(Err(_)) | Some(Ok(Message::Close(_))) => break,
+                    _ => {}
+                }
+            }
+            _ = shutdown.recv() => {
+                // Server sedang berhenti: tutup koneksi agar shutdown tidak menunggu selamanya.
+                let _ = socket.send(Message::Close(None)).await;
+                break;
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ListQuery {
+    #[serde(default)]
+    path: String,
+}
+
+fn storage_error(e: StorageError) -> Response {
+    match e {
+        StorageError::InvalidPath => error_response(StatusCode::BAD_REQUEST, "path tidak valid"),
+        StorageError::NotFound => error_response(StatusCode::NOT_FOUND, "folder tidak ditemukan"),
+        StorageError::NotDirectory => error_response(StatusCode::BAD_REQUEST, "bukan folder"),
+        StorageError::IsDirectory => error_response(StatusCode::BAD_REQUEST, "bukan file"),
+        StorageError::AlreadyExists => error_response(StatusCode::CONFLICT, "sudah ada"),
+        StorageError::NotEmpty => error_response(StatusCode::CONFLICT, "folder tidak kosong"),
+        StorageError::TooLarge => error_response(StatusCode::PAYLOAD_TOO_LARGE, "file terlalu besar"),
+        StorageError::Aborted => error_response(StatusCode::BAD_REQUEST, "upload terputus"),
+        StorageError::Io(msg) => {
+            error!(error = %msg, "kesalahan penyimpanan");
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan penyimpanan")
+        }
+    }
+}
+
+/// Isi satu folder di penyimpanan NEX VPS. `?path=foto/2026` (kosong = root).
+async fn files_list(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<ListQuery>,
+) -> Response {
+    match engine.storage().list(&q.path) {
+        Ok(items) => Json(json!({ "path": q.path, "items": items })).into_response(),
+        Err(e) => storage_error(e),
+    }
+}
+
+async fn storage_usage(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    match engine.storage().usage_bytes() {
+        Ok(used) => Json(json!({ "used_bytes": used })).into_response(),
+        Err(e) => storage_error(e),
+    }
+}
+
+fn ascii_filename(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_ascii() && c != '"' && !c.is_control() { c } else { '_' })
+        .collect()
+}
+
+/// Upload satu file: body mentah (bukan multipart), path tujuan lewat `?path=`.
+/// Data ditulis ke file sementara dulu, dan baru dipindah ke tujuan jika sudah lengkap.
+async fn files_upload(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<ListQuery>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let (target, part) = match engine.storage().upload_target(&q.path) {
+        Ok(paths) => paths,
+        Err(e) => return storage_error(e),
+    };
+
+    // Tolak lebih awal jika klien sudah menyatakan ukuran yang terlalu besar.
+    let declared = headers
+        .get(CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if declared.is_some_and(|n| n > MAX_UPLOAD_BYTES) {
+        return storage_error(StorageError::TooLarge);
+    }
+
+    let mut file = match tokio::fs::File::create(&part).await {
+        Ok(f) => f,
+        Err(e) => return storage_error(StorageError::Io(e.to_string())),
+    };
+
+    let mut stream = Box::pin(body.into_data_stream());
+    let mut written: u64 = 0;
+    let outcome: Result<(), StorageError> = loop {
+        match stream.next().await {
+            None => break Ok(()),
+            Some(Err(e)) => {
+                error!(error = %e, "upload terputus");
+                break Err(StorageError::Aborted);
+            }
+            Some(Ok(chunk)) => {
+                written += chunk.len() as u64;
+                if written > MAX_UPLOAD_BYTES {
+                    break Err(StorageError::TooLarge);
+                }
+                if let Err(e) = file.write_all(&chunk).await {
+                    break Err(StorageError::Io(e.to_string()));
+                }
+            }
+        }
+    };
+
+    let outcome = match outcome {
+        Ok(()) => file.flush().await.map_err(|e| StorageError::Io(e.to_string())),
+        Err(e) => Err(e),
+    };
+    drop(file);
+
+    match outcome.and_then(|()| engine.storage().commit_upload(&part, &target)) {
+        Ok(()) => (
+            StatusCode::CREATED,
+            Json(json!({ "path": q.path, "size": written })),
+        )
+            .into_response(),
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&part).await;
+            storage_error(e)
+        }
+    }
+}
+
+/// Unduh satu file. Dikirim sebagai aliran, jadi file besar tidak dimuat penuh ke memori.
+async fn files_download(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<ListQuery>,
+) -> Response {
+    let path = match engine.storage().file_path(&q.path) {
+        Ok(p) => p,
+        Err(e) => return storage_error(e),
+    };
+    let file = match tokio::fs::File::open(&path).await {
+        Ok(f) => f,
+        Err(e) => return storage_error(StorageError::Io(e.to_string())),
+    };
+    let len = match file.metadata().await {
+        Ok(m) => m.len(),
+        Err(e) => return storage_error(StorageError::Io(e.to_string())),
+    };
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    let mut response = Response::new(Body::from_stream(ReaderStream::new(file)));
+    let headers = response.headers_mut();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(len));
+    if let Ok(v) = HeaderValue::from_str(&format!(
+        "attachment; filename=\"{}\"",
+        ascii_filename(&name)
+    )) {
+        headers.insert(CONTENT_DISPOSITION, v);
+    }
+    response
+}
+
+/// Buat satu folder baru lewat `?path=`. Folder induk harus sudah ada.
+async fn files_mkdir(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<ListQuery>,
+) -> Response {
+    match engine.storage().create_dir(&q.path) {
+        Ok(()) => (StatusCode::CREATED, Json(json!({ "path": q.path }))).into_response(),
+        Err(e) => storage_error(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct RenameQuery {
+    #[serde(default)]
+    from: String,
+    #[serde(default)]
+    to: String,
+}
+
+/// Menghapus satu file, atau satu folder kosong, lewat `?path=`.
+async fn files_delete(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<ListQuery>,
+) -> Response {
+    match engine.storage().delete(&q.path) {
+        Ok(()) => Json(json!({ "path": q.path, "deleted": true })).into_response(),
+        Err(e) => storage_error(e),
+    }
+}
+
+/// Mengganti nama atau memindahkan file/folder: `?from=lama&to=baru`.
+async fn files_rename(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<RenameQuery>,
+) -> Response {
+    match engine.storage().rename(&q.from, &q.to) {
+        Ok(()) => Json(json!({ "from": q.from, "to": q.to })).into_response(),
+        Err(e) => storage_error(e),
+    }
+}
+
+// ---- Situs statis (Phase 5) ----
+
+fn not_found() -> Response {
+    error_response(StatusCode::NOT_FOUND, "tidak ditemukan")
+}
+
+fn site_error(e: crate::sites::SiteError) -> Response {
+    use crate::sites::SiteError;
+    match e {
+        SiteError::InvalidName => error_response(
+            StatusCode::BAD_REQUEST,
+            "nama situs tidak valid (huruf, angka, - dan _, maksimal 64 karakter)",
+        ),
+        SiteError::Exists => error_response(StatusCode::CONFLICT, "situs sudah ada"),
+        SiteError::NotFound => error_response(StatusCode::NOT_FOUND, "situs tidak ditemukan"),
+        SiteError::Internal(msg) => {
+            error!(error = %msg, "kesalahan registry situs");
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan internal")
+        }
+    }
+}
+
+/// Melayani file situs: `/sites/<nama>/<path>`. Tanpa login, hanya untuk situs yang aktif.
+/// Path `sites/<nama>/` otomatis memakai `index.html`.
+async fn site_serve(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    State(engine): State<ServerEngine>,
+    Path(rest): Path<String>,
+) -> Response {
+    let (name, rel) = match rest.split_once('/') {
+        Some((n, r)) => (n, r),
+        None => (rest.as_str(), ""),
+    };
+    let response = serve_site_file(&engine, name, rel).await;
+    // Hanya nama situs yang valid yang dicatat, supaya log tidak penuh sampah.
+    if crate::sites::valid_name(name) {
+        let _ = engine.sites().record_access(
+            name,
+            &format!("/sites/{rest}"),
+            response.status().as_u16(),
+            &peer.ip().to_string(),
+        );
+    }
+    response
+}
+
+async fn serve_site_file(engine: &ServerEngine, name: &str, rel: &str) -> Response {
+    if !crate::sites::valid_name(name) {
+        return not_found();
+    }
+    match engine.sites().is_active(name) {
+        Ok(true) => {}
+        _ => return not_found(),
+    }
+    let rel = if rel.is_empty() || rel.ends_with('/') {
+        format!("{rel}index.html")
+    } else {
+        rel.to_string()
+    };
+    // Path dicek oleh storage: `..` dan path di luar folder situs ditolak.
+    let path = match engine.storage().file_path(&format!("sites/{name}/{rel}")) {
+        Ok(p) => p,
+        Err(_) => return not_found(),
+    };
+    let file = match tokio::fs::File::open(&path).await {
+        Ok(f) => f,
+        Err(_) => return not_found(),
+    };
+    let len = match file.metadata().await {
+        Ok(m) => m.len(),
+        Err(_) => return not_found(),
+    };
+
+    let mut response = Response::new(Body::from_stream(ReaderStream::new(file)));
+    let headers = response.headers_mut();
+    headers.insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static(crate::sites::mime_for(&path)),
+    );
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(len));
+    response
+}
+
+#[derive(Deserialize)]
+struct AccessQuery {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
+/// Log akses situs, terbaru dulu. `?name=` untuk satu situs, `?limit=` 1 sampai 500 (default 100).
+async fn sites_logs(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<AccessQuery>,
+) -> Response {
+    let limit = q.limit.unwrap_or(100).clamp(1, 500) as i64;
+    match engine.sites().access_logs(q.name.as_deref(), limit) {
+        Ok(logs) => Json(json!({ "logs": logs })).into_response(),
+        Err(e) => site_error(e),
+    }
+}
+
+async fn sites_list(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    match engine.sites().list() {
+        Ok(sites) => Json(json!({ "sites": sites })).into_response(),
+        Err(e) => site_error(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct SiteName {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct SiteToggle {
+    name: String,
+    active: bool,
+}
+
+/// Mendaftarkan situs baru dan membuat folder `sites/<nama>` di penyimpanan.
+async fn sites_create(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<SiteName>,
+) -> Response {
+    if let Err(e) = engine.sites().create(&body.name) {
+        return site_error(e);
+    }
+    // Folder induk `sites` dibuat jika belum ada. Error "sudah ada" diabaikan.
+    let _ = engine.storage().create_dir("sites");
+    if let Err(e) = engine.storage().create_dir(&format!("sites/{}", body.name)) {
+        // Folder gagal dibuat: batalkan pendaftaran supaya registry tidak menggantung.
+        let _ = engine.sites().delete(&body.name);
+        return storage_error(e);
+    }
+    (StatusCode::CREATED, Json(json!({ "name": body.name }))).into_response()
+}
+
+async fn sites_toggle(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<SiteToggle>,
+) -> Response {
+    match engine.sites().set_active(&body.name, body.active) {
+        Ok(()) => Json(json!({ "name": body.name, "active": body.active })).into_response(),
+        Err(e) => site_error(e),
+    }
+}
+
+/// Menghapus situs dari registry. File di `sites/<nama>` tidak ikut dihapus.
+async fn sites_delete(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<SiteName>,
+) -> Response {
+    match engine.sites().delete(&body.name) {
+        Ok(()) => Json(json!({ "name": body.name, "deleted": true })).into_response(),
+        Err(e) => site_error(e),
+    }
+}
+
+pub fn router(engine: ServerEngine) -> Router {
+    Router::new()
+        .route("/", get(dashboard))
+        .route("/api/health", get(health))
+        .route("/api/auth/state", get(auth_state))
+        .route("/api/auth/setup", post(auth_setup))
+        .route("/api/auth/login", post(auth_login))
+        .route("/api/auth/logout", post(auth_logout))
+        .route("/api/status", get(status))
+        .route("/api/logs", get(logs))
+        .route("/api/files", get(files_list))
+        .route("/api/storage", get(storage_usage))
+        .route("/api/files/upload", post(files_upload))
+        .route("/api/files/download", get(files_download))
+        .route("/api/files/mkdir", post(files_mkdir))
+        .route("/api/files/delete", post(files_delete))
+        .route("/api/files/rename", post(files_rename))
+        .route("/api/ws", get(ws_handler))
+        .route("/sites/*rest", get(site_serve))
+        .route("/api/sites", get(sites_list).post(sites_create))
+        .route("/api/sites/logs", get(sites_logs))
+        .route("/api/sites/toggle", post(sites_toggle))
+        .route("/api/sites/delete", post(sites_delete))
+        .with_state(engine)
+}
