@@ -1,6 +1,6 @@
 # nex-core v0.5.0
 
-Rust core engine untuk NEX VPS (Phase 1-5), dengan lapisan JNI untuk Android.
+Rust core engine untuk NEX VPS (Phase 1-2), dengan lapisan JNI untuk Android.
 
 ## Endpoint HTTP
 
@@ -49,23 +49,6 @@ Build untuk Android (butuh Android NDK):
     cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release
 
 Catatan: kode ini belum pernah dikompilasi di sisi saya. Build Android belum diuji.
-
-## Manajemen layanan (Phase 4, App Manager)
-
-Lima layanan: Web Server, Database, API Server, File Server, dan Website Hosting.
-Web Server dan Database selalu aktif. API Server, File Server, dan Website Hosting bisa dimatikan.
-Status aktif disimpan di SQLite (tabel `services`) dan tetap sama setelah restart.
-
-- `GET  /api/services`        : daftar layanan dengan `enabled`, `running`, `toggleable`, dan `detail` (butuh token)
-- `POST /api/services/toggle` : body `{"id":"file_server","enabled":false}` (butuh token). Web Server dan Database menjawab 400.
-
-Saat layanan dimatikan, permintaan ke rutenya ditolak dengan 503:
-- API Server mati: semua `/api/*` ditolak, kecuali `/api/health`, `/api/auth/*`, dan `/api/services*`
-  (supaya layanan tetap bisa dinyalakan lagi).
-- File Server mati: `/api/files*` dan `/api/storage` ditolak.
-- Website Hosting mati: `/sites/*` ditolak. Pengelolaan situs di `/api/sites` tetap bisa dipakai.
-
-Dari Android: tombol "App Manager" di layar utama.
 
 ## WebSocket
 

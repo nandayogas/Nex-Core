@@ -1,4 +1,8 @@
-use std::{net::SocketAddr, time::Duration};
+use std::{
+    net::{IpAddr, SocketAddr},
+    path::PathBuf,
+    time::Duration,
+};
 
 use axum::{
     async_trait,
@@ -8,7 +12,10 @@ use axum::{
         ConnectInfo, FromRequestParts, Path, Query, Request, State,
     },
     http::{
-        header::{AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE},
+        header::{
+            ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_LENGTH,
+            CONTENT_SECURITY_POLICY, CONTENT_TYPE,
+        },
         request::Parts,
         HeaderMap, HeaderValue, StatusCode,
     },
@@ -147,10 +154,24 @@ async fn auth_state(State(engine): State<ServerEngine>) -> Response {
     }
 }
 
+/// `true` jika permintaan berasal dari HP yang menjalankan server:
+/// lewat loopback, atau lewat IP yang sama dengan alamat bind (mode LAN).
+fn is_same_device(peer: IpAddr, bind: IpAddr) -> bool {
+    peer.is_loopback() || peer == bind
+}
+
 async fn auth_setup(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     State(engine): State<ServerEngine>,
     Json(body): Json<Credentials>,
 ) -> Response {
+    // Cegah perangkat lain di Wi-Fi membuat password admin lebih dulu.
+    if !is_same_device(peer.ip(), engine.addr().ip()) {
+        return error_response(
+            StatusCode::FORBIDDEN,
+            "password admin hanya bisa dibuat dari HP yang menjalankan server",
+        );
+    }
     match engine.auth().setup(&body.password) {
         Ok(()) => (StatusCode::CREATED, Json(json!({ "ok": true }))).into_response(),
         Err(e) => auth_error(e),
@@ -287,6 +308,16 @@ fn ascii_filename(name: &str) -> String {
         .collect()
 }
 
+/// Menghapus file sementara saat keluar dari scope, termasuk jika request dibatalkan.
+/// Setelah upload sukses file sudah dipindah, jadi penghapusan tidak berefek.
+struct PartGuard(PathBuf);
+
+impl Drop for PartGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// Upload satu file: body mentah (bukan multipart), path tujuan lewat `?path=`.
 /// Data ditulis ke file sementara dulu, dan baru dipindah ke tujuan jika sudah lengkap.
 async fn files_upload(
@@ -310,6 +341,7 @@ async fn files_upload(
         return storage_error(StorageError::TooLarge);
     }
 
+    let _guard = PartGuard(part.clone());
     let mut file = match tokio::fs::File::create(&part).await {
         Ok(f) => f,
         Err(e) => return storage_error(StorageError::Io(e.to_string())),
@@ -348,10 +380,7 @@ async fn files_upload(
             Json(json!({ "path": q.path, "size": written })),
         )
             .into_response(),
-        Err(e) => {
-            let _ = tokio::fs::remove_file(&part).await;
-            storage_error(e)
-        }
+        Err(e) => storage_error(e),
     }
 }
 
@@ -435,6 +464,21 @@ async fn files_rename(
     }
 }
 
+/// Menyalin satu file: `?from=asal&to=tujuan`. Dijalankan di thread blocking.
+async fn files_copy(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<RenameQuery>,
+) -> Response {
+    let RenameQuery { from, to } = q;
+    let (src, dst) = (from.clone(), to.clone());
+    match tokio::task::spawn_blocking(move || engine.storage().copy_file(&src, &dst)).await {
+        Ok(Ok(())) => (StatusCode::CREATED, Json(json!({ "from": from, "to": to }))).into_response(),
+        Ok(Err(e)) => storage_error(e),
+        Err(e) => storage_error(StorageError::Io(e.to_string())),
+    }
+}
+
 // ---- Situs statis (Phase 5) ----
 
 fn not_found() -> Response {
@@ -515,6 +559,15 @@ async fn serve_site_file(engine: &ServerEngine, name: &str, rel: &str) -> Respon
         HeaderValue::from_static(crate::sites::mime_for(&path)),
     );
     headers.insert(CONTENT_LENGTH, HeaderValue::from(len));
+    // Sandbox tanpa `allow-same-origin`: script situs tidak bisa membaca
+    // penyimpanan browser milik dashboard walau host dan port-nya sama.
+    headers.insert(
+        CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("sandbox allow-scripts allow-forms allow-popups allow-modals"),
+    );
+    // Halaman ber-sandbox memuat module, font, dan fetch sebagai origin "null".
+    // File situs memang publik; rute /api tidak diberi header ini.
+    headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     response
 }
 
@@ -708,6 +761,7 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/files/mkdir", post(files_mkdir))
         .route("/api/files/delete", post(files_delete))
         .route("/api/files/rename", post(files_rename))
+        .route("/api/files/copy", post(files_copy))
         .route("/api/ws", get(ws_handler))
         .route("/sites/*rest", get(site_serve))
         .route("/api/sites", get(sites_list).post(sites_create))
@@ -718,4 +772,19 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/services/toggle", post(services_toggle))
         .layer(middleware::from_fn_with_state(engine.clone(), service_gate))
         .with_state(engine)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_server_device_may_setup_admin() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        let lan = ip("192.168.1.10");
+        assert!(is_same_device(ip("127.0.0.1"), lan));
+        assert!(is_same_device(lan, lan));
+        assert!(!is_same_device(ip("192.168.1.23"), lan));
+        assert!(!is_same_device(ip("192.168.1.23"), ip("0.0.0.0")));
+    }
 }

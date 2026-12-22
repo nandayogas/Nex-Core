@@ -143,12 +143,22 @@ object FileApi {
         postNoBody("http://$base/api/files/rename?from=${enc(from)}&to=${enc(to)}", token)
     }
 
+    fun copy(base: String, token: String, from: String, to: String) {
+        postNoBody("http://$base/api/files/copy?from=${enc(from)}&to=${enc(to)}", token)
+    }
+
     /**
      * Unggah satu berkas dengan body mentah, dialirkan (tidak dimuat penuh ke memori).
      * Server bisa menolak lebih awal (misalnya 409) dan memutus koneksi di tengah kirim;
      * dalam kasus itu jawaban server tetap dibaca.
      */
-    fun upload(base: String, token: String, path: String, open: () -> InputStream?) {
+    fun upload(
+        base: String,
+        token: String,
+        path: String,
+        open: () -> InputStream?,
+        onSent: (Long) -> Unit = {},
+    ) {
         val c = conn("http://$base/api/files/upload?path=${enc(path)}", "POST", token)
         try {
             val input = open() ?: throw IOException("berkas tidak bisa dibuka")
@@ -156,7 +166,19 @@ object FileApi {
             c.setChunkedStreamingMode(64 * 1024)
             c.setRequestProperty("Content-Type", "application/octet-stream")
             val copyError: IOException? = try {
-                input.use { src -> c.outputStream.use { dst -> src.copyTo(dst) } }
+                input.use { src ->
+                    c.outputStream.use { dst ->
+                        val buffer = ByteArray(64 * 1024)
+                        var sent = 0L
+                        while (true) {
+                            val n = src.read(buffer)
+                            if (n < 0) break
+                            dst.write(buffer, 0, n)
+                            sent += n
+                            onSent(sent)
+                        }
+                    }
+                }
                 null
             } catch (e: IOException) {
                 e
@@ -190,6 +212,12 @@ private fun displayName(context: Context, uri: Uri): String {
 }
 
 /** Unduhan lewat DownloadManager, disimpan di folder aplikasi (tanpa izin penyimpanan tambahan). */
+/** Ukuran berkas yang dipilih, atau -1 jika penyedia berkas tidak memberitahukannya. */
+private fun pickedSize(context: Context, uri: Uri): Long =
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+        if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else -1L
+    } ?: -1L
+
 private fun startDownload(context: Context, base: String, token: String, path: String, name: String) {
     val url = "http://$base/api/files/download?path=${FileApi.enc(path)}"
     val request = DownloadManager.Request(Uri.parse(url))
@@ -207,7 +235,9 @@ private fun EntryRow(
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
-    onDownload: () -> Unit
+    onDownload: () -> Unit,
+    onMove: () -> Unit,
+    onCopy: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(
@@ -256,7 +286,15 @@ private fun EntryRow(
                     text = { Text("Ganti nama") },
                     onClick = { menuOpen = false; onRename() }
                 )
+                DropdownMenuItem(
+                    text = { Text("Pindah") },
+                    onClick = { menuOpen = false; onMove() }
+                )
                 if (!entry.isDir) {
+                    DropdownMenuItem(
+                        text = { Text("Salin") },
+                        onClick = { menuOpen = false; onCopy() }
+                    )
                     DropdownMenuItem(
                         text = { Text("Unduh") },
                         onClick = { menuOpen = false; onDownload() }
@@ -290,6 +328,14 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
     var renameTarget by remember { mutableStateOf<FileItem?>(null) }
     var renameText by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<FileItem?>(null) }
+    var moveTarget by remember { mutableStateOf<FileItem?>(null) }
+    var moveText by remember { mutableStateOf("") }
+    var copyTarget by remember { mutableStateOf<FileItem?>(null) }
+    var copyText by remember { mutableStateOf("") }
+    var progress by remember { mutableStateOf<String?>(null) }
+    // Pencarian hanya di folder yang sedang dibuka, dan dikosongkan saat pindah folder.
+    var query by remember(path) { mutableStateOf("") }
+    var sortBySize by remember { mutableStateOf(false) }
 
     // Semua request jaringan jalan di thread IO; hasil dan error dikembalikan ke UI.
     fun <T> call(work: () -> T, onOk: (T) -> Unit) {
@@ -320,9 +366,21 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
         val t = token ?: return@rememberLauncherForActivityResult
         if (uri == null) return@rememberLauncherForActivityResult
         val target = joinPath(path, displayName(context, uri))
-        call({ FileApi.upload(base, t, target) { context.contentResolver.openInputStream(uri) } }) {
-            reloadKey += 1
-        }
+        call({
+            val total = pickedSize(context, uri)
+            try {
+                FileApi.upload(
+                    base, t, target,
+                    open = { context.contentResolver.openInputStream(uri) },
+                    onSent = { sent ->
+                        progress = if (total > 0) "Upload ${(sent * 100 / total).coerceAtMost(100)}%"
+                        else "Upload ${formatSize(sent)}"
+                    },
+                )
+            } finally {
+                progress = null
+            }
+        }) { reloadKey += 1 }
     }
 
     LaunchedEffect(token, path, reloadKey) {
@@ -351,7 +409,14 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
         loading = false
     }
 
-    val visible = if (loadedFor == path to reloadKey) entries else emptyList()
+    val loaded = if (loadedFor == path to reloadKey) entries else emptyList()
+    val matched = loaded.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    // Urutan nama datang dari server. Urut ukuran: folder tetap di atas, file terbesar dulu.
+    val visible = if (sortBySize) {
+        matched.sortedWith(compareByDescending<FileItem> { it.isDir }.thenByDescending { it.size })
+    } else {
+        matched
+    }
 
     // Tombol back HP: naik satu folder, atau tutup File Manager jika sudah di root.
     BackHandler {
@@ -456,6 +521,63 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
         )
     }
 
+    moveTarget?.let { target ->
+        val folder = moveText.trim().trim('/')
+        AlertDialog(
+            onDismissRequest = { moveTarget = null },
+            title = { Text("Pindah ${target.name}") },
+            text = {
+                OutlinedTextField(
+                    value = moveText,
+                    onValueChange = { moveText = it },
+                    label = { Text("Folder tujuan") },
+                    supportingText = { Text("Contoh foto/2026. Kosong = folder utama.") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = folder != path,
+                    onClick = {
+                        moveTarget = null
+                        call({
+                            FileApi.rename(base, current, joinPath(path, target.name), joinPath(folder, target.name))
+                        }) { reloadKey += 1 }
+                    }
+                ) { Text("Pindahkan") }
+            },
+            dismissButton = { TextButton(onClick = { moveTarget = null }) { Text("Batal") } }
+        )
+    }
+
+    copyTarget?.let { target ->
+        val destination = copyText.trim().trim('/')
+        AlertDialog(
+            onDismissRequest = { copyTarget = null },
+            title = { Text("Salin ${target.name}") },
+            text = {
+                OutlinedTextField(
+                    value = copyText,
+                    onValueChange = { copyText = it },
+                    label = { Text("Simpan salinan sebagai") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = destination.isNotEmpty(),
+                    onClick = {
+                        copyTarget = null
+                        call({ FileApi.copy(base, current, joinPath(path, target.name), destination) }) {
+                            reloadKey += 1
+                        }
+                    }
+                ) { Text("Salin") }
+            },
+            dismissButton = { TextButton(onClick = { copyTarget = null }) { Text("Batal") } }
+        )
+    }
+
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
@@ -530,7 +652,18 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
             Button(enabled = !busy, onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Upload") }
         }
 
-        if (busy || loading) Text("Memproses...", style = MaterialTheme.typography.bodySmall, color = NexColors.TextSecondary)
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Cari di folder ini") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        TextButton(onClick = { sortBySize = !sortBySize }) {
+            Text(if (sortBySize) "Urut: ukuran" else "Urut: nama")
+        }
+
+        if (busy || loading) Text(progress ?: "Memproses...", style = MaterialTheme.typography.bodySmall, color = NexColors.TextSecondary)
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
         LazyColumn(
@@ -538,7 +671,7 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (visible.isEmpty() && !busy && !loading && message == null) {
-                item { Text("Folder kosong.", style = MaterialTheme.typography.bodyMedium, color = NexColors.TextSecondary) }
+                item { Text(if (query.isBlank()) "Folder kosong." else "Tidak ditemukan.", style = MaterialTheme.typography.bodyMedium, color = NexColors.TextSecondary) }
             }
             items(visible) { entry ->
                 EntryRow(
@@ -549,6 +682,14 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
                         renameTarget = entry
                     },
                     onDelete = { deleteTarget = entry },
+                    onCopy = {
+                        copyText = joinPath(path, "salinan-${entry.name}")
+                        copyTarget = entry
+                    },
+                    onMove = {
+                        moveText = path
+                        moveTarget = entry
+                    },
                     onDownload = {
                         startDownload(context, base, current, joinPath(path, entry.name), entry.name)
                     }
