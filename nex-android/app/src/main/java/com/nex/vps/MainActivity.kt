@@ -122,6 +122,7 @@ fun ServerScreen() {
     var showSites by remember { mutableStateOf(false) }
     var showApps by remember { mutableStateOf(false) }
     var showDev by remember { mutableStateOf(false) }
+    var showDb by remember { mutableStateOf(false) }
 
     fun refresh() {
         if (!NativeBridge.isLoaded) {
@@ -209,6 +210,10 @@ fun ServerScreen() {
         AppManagerScreen(base = addr, onBack = { showApps = false })
         return
     }
+    if (showDb) {
+        DbScreen(base = addr, onBack = { showDb = false })
+        return
+    }
     if (showDev) {
         DevToolsScreen(base = addr, onBack = { showDev = false })
         return
@@ -223,6 +228,7 @@ fun ServerScreen() {
         DrawerEntry("App Manager", false) { showApps = true },
         DrawerEntry("Web Hosting", false) { showSites = true },
         DrawerEntry("Developer Tools", false) { showDev = true },
+        DrawerEntry("Database", false) { showDb = true },
         DrawerEntry("Network Center", tab == NexTab.NETWORK) { tab = NexTab.NETWORK },
         DrawerEntry("Settings", tab == NexTab.SETTINGS) { tab = NexTab.SETTINGS },
     )
