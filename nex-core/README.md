@@ -67,3 +67,11 @@ mengunci login selama 60 detik.
 - Start dan Stop server dilakukan dari aplikasi Android, bukan dari dashboard, karena dashboard berjalan di server HTTP itu sendiri.
 
 Dashboard hanya bisa diakses dari HP itu sendiri (`http://localhost:8080`) sampai akses LAN dibuka di Phase 3 berikutnya.
+
+## Akses LAN
+
+Default server hanya di loopback (`127.0.0.1`). Akses dari perangkat lain di Wi-Fi yang sama
+diaktifkan lewat switch "Akses dari LAN" di aplikasi. Server hanya di-bind ke IP Wi-Fi,
+bukan semua antarmuka, supaya jaringan seluler tidak ikut terbuka. Login admin tetap wajib.
+
+Koneksi LAN masih HTTP biasa, belum terenkripsi. Gunakan hanya di Wi-Fi rumah.

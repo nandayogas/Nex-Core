@@ -1,6 +1,7 @@
 package com.nex.vps
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -22,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -38,11 +40,21 @@ import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 
-// Alamat bind untuk tahap ini: hanya loopback (sesuai PRD, tidak terbuka ke LAN).
+// Hanya loopback secara default. Akses LAN harus dinyalakan manual lewat switch.
 private const val BIND_ADDR = "127.0.0.1:8080"
+private const val LAN_PORT = 8080
+private const val KEY_LAN = "lan_enabled"
 private const val REQ_NOTIF = 100
 
+private fun prefs(ctx: Context) = ctx.getSharedPreferences("nex_prefs", Context.MODE_PRIVATE)
+
 class MainActivity : ComponentActivity() {
+    private val notifPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            // Lanjut ke izin baterai setelah jawaban notifikasi, apa pun jawabannya.
+            askBatteryExemption()
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Database log harus di folder aplikasi yang pasti bisa ditulis.
@@ -59,12 +71,6 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-
-    private val notifPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-            // Lanjut ke izin baterai setelah jawaban notifikasi, apa pun jawabannya.
-            askBatteryExemption()
-        }
 
     /** Izin notifikasi dulu, lalu izin baterai, tanpa perlu tombol. */
     private fun askPermissionsAutomatically() {
@@ -91,11 +97,14 @@ class MainActivity : ComponentActivity() {
 fun ServerScreen() {
     val context = LocalContext.current
     var state by remember { mutableStateOf("TIDAK DIKETAHUI") }
+    var addr by remember { mutableStateOf(BIND_ADDR) }
     var lastError by remember { mutableStateOf<String?>(null) }
     var logs by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var device by remember { mutableStateOf<DeviceInfo?>(null) }
     var diag by remember { mutableStateOf<Diagnostics?>(null) }
+    var lan by remember { mutableStateOf(prefs(context).getBoolean(KEY_LAN, false)) }
+    var lanIp by remember { mutableStateOf<String?>(null) }
 
     fun refresh() {
         if (!NativeBridge.isLoaded) {
@@ -105,6 +114,7 @@ fun ServerScreen() {
         }
         val status = JSONObject(NativeBridge.nativeStatus())
         state = status.optString("state")
+        if (!status.isNull("addr")) addr = status.optString("addr")
         lastError = if (status.isNull("last_error")) null else status.optString("last_error")
 
         val arr = JSONArray(NativeBridge.nativeLogs())
@@ -119,6 +129,7 @@ fun ServerScreen() {
         var tick = 0
         while (true) {
             refresh()
+            lanIp = LanAddress.wifiIpv4()
             diag = DiagnosticsCollector.collect(context)
             if (tick % 3 == 0) {
                 device = DeviceDetector.collect(context)
@@ -137,7 +148,7 @@ fun ServerScreen() {
     ) {
         Text("NEX VPS", style = MaterialTheme.typography.headlineMedium)
         Text("Status: $state", style = MaterialTheme.typography.titleMedium)
-        Text("Alamat: $BIND_ADDR", style = MaterialTheme.typography.bodyMedium)
+        Text("Alamat: $addr", style = MaterialTheme.typography.bodyMedium)
 
         lastError?.let {
             Text("Error terakhir: $it", color = MaterialTheme.colorScheme.error)
@@ -149,7 +160,18 @@ fun ServerScreen() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 message = ""
-                ServerService.start(context, BIND_ADDR)
+                val bind: String? = if (lan) {
+                    val ip = LanAddress.wifiIpv4()
+                    if (ip == null) {
+                        message = "Wi-Fi belum terhubung. Sambungkan Wi-Fi, atau matikan Akses LAN."
+                        null
+                    } else {
+                        "$ip:$LAN_PORT"
+                    }
+                } else {
+                    BIND_ADDR
+                }
+                if (bind != null) ServerService.start(context, bind)
             }) {
                 Text("Start")
             }
@@ -159,6 +181,31 @@ fun ServerScreen() {
             }) {
                 Text("Stop")
             }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Akses dari LAN (Wi-Fi)", style = MaterialTheme.typography.bodyMedium)
+            Switch(
+                checked = lan,
+                onCheckedChange = {
+                    lan = it
+                    prefs(context).edit().putBoolean(KEY_LAN, it).apply()
+                }
+            )
+        }
+        if (lan) {
+            Text(
+                "Alamat LAN: http://${lanIp ?: "Wi-Fi belum terhubung"}:$LAN_PORT",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                "Hanya untuk Wi-Fi rumah. Koneksi belum terenkripsi (HTTP). " +
+                    "Berlaku saat Start berikutnya.",
+                style = MaterialTheme.typography.bodySmall
+            )
         }
 
         DeviceSection(device)
