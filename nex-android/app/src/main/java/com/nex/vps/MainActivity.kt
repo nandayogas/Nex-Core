@@ -105,6 +105,7 @@ fun ServerScreen() {
     var diag by remember { mutableStateOf<Diagnostics?>(null) }
     var lan by remember { mutableStateOf(prefs(context).getBoolean(KEY_LAN, false)) }
     var lanIp by remember { mutableStateOf<String?>(null) }
+    var showFiles by remember { mutableStateOf(false) }
 
     fun refresh() {
         if (!NativeBridge.isLoaded) {
@@ -137,6 +138,11 @@ fun ServerScreen() {
             tick++
             delay(2000)
         }
+    }
+
+    if (showFiles) {
+        FileManagerScreen(base = addr, onBack = { showFiles = false })
+        return
     }
 
     Column(
@@ -180,6 +186,9 @@ fun ServerScreen() {
                 ServerService.stop(context)
             }) {
                 Text("Stop")
+            }
+            Button(onClick = { showFiles = true }) {
+                Text("File Manager")
             }
         }
 

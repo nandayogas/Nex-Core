@@ -13,7 +13,8 @@
 
     <application
         android:label="NEX VPS"
-        android:supportsRtl="true">
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"
