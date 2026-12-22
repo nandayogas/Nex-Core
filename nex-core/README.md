@@ -27,6 +27,8 @@ Endpoint yang butuh token:
 - `POST /api/files/delete?path=`, `POST /api/files/rename?from=&to=`, `POST /api/files/copy?from=&to=`.
 - `GET /api/sites`, `POST /api/sites`, `GET /api/sites/logs`, `POST /api/sites/toggle`, `POST /api/sites/delete`.
 - `GET /api/services`, `POST /api/services/toggle`.
+- `GET /api/db`, `GET /api/db/items?collection=`, `POST /api/db/set`, `POST /api/db/delete`: database key-value (maksimal 10.000 baris, 64 KB per nilai).
+- `GET /api/ws/echo?token=`: WebSocket echo, butuh token sesi.
 - `GET /api/requests`: 200 request terakhir (tanpa query string).
 - `GET /api/docs`: dokumentasi API dalam JSON.
 - `GET /api/tokens`, `POST /api/tokens` (`{"name":"laptop","days":30}`), `POST /api/tokens/revoke` (`{"id":1}`): kelola API token. Butuh login admin.

@@ -34,6 +34,7 @@ use tokio_util::io::ReaderStream;
 use crate::{
     auth::{AuthError, TokenError, SESSION_TTL_SECS},
     engine::{ServerEngine, ServerState, StatusView},
+    kv::KvError,
     logs::LogEntry,
     requests::RequestEntry,
     services::{ServiceError, ServiceId},
@@ -810,6 +811,11 @@ async fn api_docs(_auth: Authed) -> Json<serde_json::Value> {
             item("POST", "/api/files/copy?from=&to=", "sesi", "salin file"),
             item("GET", "/api/sites", "baca", "daftar situs"),
             item("GET", "/api/services", "baca", "daftar layanan"),
+            item("GET", "/api/db", "baca", "daftar koleksi"),
+            item("GET", "/api/db/items?collection=", "baca", "isi koleksi"),
+            item("POST", "/api/db/set", "sesi", "body {\"collection\",\"key\",\"value\"}"),
+            item("POST", "/api/db/delete", "sesi", "body {\"collection\",\"key\"}"),
+            item("GET", "/api/ws/echo?token=", "sesi", "WebSocket echo"),
             item("GET", "/api/tokens", "sesi", "daftar API token"),
             item("POST", "/api/tokens", "sesi", "body {\"name\":\"laptop\",\"days\":30}"),
             item("POST", "/api/tokens/revoke", "sesi", "body {\"id\":1}")
@@ -879,6 +885,113 @@ async fn tokens_revoke(
     }
 }
 
+// ---------- Database developer dan tes WebSocket ----------
+
+#[derive(Deserialize)]
+struct KvQuery {
+    #[serde(default)]
+    collection: String,
+}
+
+#[derive(Deserialize)]
+struct KvWrite {
+    collection: String,
+    key: String,
+    value: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct KvKey {
+    collection: String,
+    key: String,
+}
+
+fn kv_error(e: KvError) -> Response {
+    match e {
+        KvError::InvalidName => error_response(StatusCode::BAD_REQUEST, "nama hanya huruf, angka, _ - . (maks 64)"),
+        KvError::TooLarge => error_response(StatusCode::PAYLOAD_TOO_LARGE, "nilai maksimal 64 KB"),
+        KvError::Full => error_response(StatusCode::CONFLICT, "database penuh (10000 baris)"),
+        KvError::Internal(msg) => {
+            error!(error = %msg, "kesalahan database");
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan internal")
+        }
+    }
+}
+
+async fn db_collections(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    match engine.kv().collections() {
+        Ok(list) => Json(json!({ "collections": list })).into_response(),
+        Err(e) => kv_error(e),
+    }
+}
+
+async fn db_items(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<KvQuery>,
+) -> Response {
+    match engine.kv().items(&q.collection) {
+        Ok(items) => Json(json!({ "items": items })).into_response(),
+        Err(e) => kv_error(e),
+    }
+}
+
+async fn db_set(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Json(req): Json<KvWrite>,
+) -> Response {
+    match engine.kv().set(&req.collection, &req.key, &req.value) {
+        Ok(()) => Json(json!({ "saved": req.key })).into_response(),
+        Err(e) => kv_error(e),
+    }
+}
+
+async fn db_delete(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Json(req): Json<KvKey>,
+) -> Response {
+    match engine.kv().delete(&req.collection, &req.key) {
+        Ok(true) => Json(json!({ "deleted": req.key })).into_response(),
+        Ok(false) => error_response(StatusCode::NOT_FOUND, "data tidak ditemukan"),
+        Err(e) => kv_error(e),
+    }
+}
+
+/// Mengirim balik setiap pesan teks. Untuk menguji koneksi WebSocket.
+async fn ws_echo(
+    _auth: AuthedWs,
+    ws: WebSocketUpgrade,
+    State(engine): State<ServerEngine>,
+) -> impl IntoResponse {
+    ws.max_message_size(64 * 1024)
+        .on_upgrade(move |socket| echo_session(socket, engine))
+}
+
+async fn echo_session(mut socket: WebSocket, engine: ServerEngine) {
+    let mut shutdown = engine.shutdown_signal();
+    loop {
+        tokio::select! {
+            incoming = socket.recv() => {
+                match incoming {
+                    Some(Ok(Message::Text(text))) => {
+                        if socket.send(Message::Text(text)).await.is_err() {
+                            break;
+                        }
+                    }
+                    None | Some(Err(_)) | Some(Ok(Message::Close(_))) => break,
+                    _ => {}
+                }
+            }
+            _ = shutdown.recv() => {
+                let _ = socket.send(Message::Close(None)).await;
+                break;
+            }
+        }
+    }
+}
+
 pub fn router(engine: ServerEngine) -> Router {
     Router::new()
         .route("/", get(dashboard))
@@ -905,6 +1018,11 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/sites/delete", post(sites_delete))
         .route("/api/services", get(services_list))
         .route("/api/services/toggle", post(services_toggle))
+        .route("/api/db", get(db_collections))
+        .route("/api/db/items", get(db_items))
+        .route("/api/db/set", post(db_set))
+        .route("/api/db/delete", post(db_delete))
+        .route("/api/ws/echo", get(ws_echo))
         .route("/api/requests", get(requests_list))
         .route("/api/docs", get(api_docs))
         .route("/api/tokens", get(tokens_list).post(tokens_create))

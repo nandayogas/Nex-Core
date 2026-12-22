@@ -13,6 +13,7 @@ use crate::{
     db::LogStore,
     error::CoreError,
     http,
+    kv::KvStore,
     logs::{LogBuffer, LogEntry},
     requests::RequestLog,
     services::ServiceStore,
@@ -54,6 +55,7 @@ pub struct ServerEngine {
     sites: Arc<SiteStore>,
     services: Arc<ServiceStore>,
     requests: Arc<RequestLog>,
+    kv: Arc<KvStore>,
     shutdown_tx: broadcast::Sender<()>,
 }
 
@@ -82,14 +84,16 @@ impl ServerEngine {
         let sites = SiteStore::open(path)?;
         let services = ServiceStore::open(path)?;
         let root = path.parent().unwrap_or(Path::new(".")).join("storage");
-        Ok(Self::with_logs(
+        let mut engine = Self::with_logs(
             addr,
             LogBuffer::with_store(LOG_CAPACITY, store),
             auth,
             Storage::new(root)?,
             sites,
             services,
-        ))
+        );
+        engine.kv = Arc::new(KvStore::open(path)?);
+        Ok(engine)
     }
 
     /// Mengatur folder root penyimpanan file. Dipanggil sebelum engine dipakai.
@@ -120,6 +124,7 @@ impl ServerEngine {
             sites: Arc::new(sites),
             services: Arc::new(services),
             requests: Arc::new(RequestLog::default()),
+            kv: Arc::new(KvStore::in_memory().expect("gagal membuat database in-memory")),
             shutdown_tx: broadcast::channel(4).0,
         }
     }
@@ -143,6 +148,11 @@ impl ServerEngine {
             addr: self.addr.to_string(),
             last_error: g.last_error.clone(),
         }
+    }
+
+    /// Database key-value untuk developer.
+    pub fn kv(&self) -> &KvStore {
+        &self.kv
     }
 
     /// Log request HTTP di memori.
