@@ -227,6 +227,7 @@ fn storage_error(e: StorageError) -> Response {
         StorageError::NotDirectory => error_response(StatusCode::BAD_REQUEST, "bukan folder"),
         StorageError::IsDirectory => error_response(StatusCode::BAD_REQUEST, "bukan file"),
         StorageError::AlreadyExists => error_response(StatusCode::CONFLICT, "sudah ada"),
+        StorageError::NotEmpty => error_response(StatusCode::CONFLICT, "folder tidak kosong"),
         StorageError::TooLarge => error_response(StatusCode::PAYLOAD_TOO_LARGE, "file terlalu besar"),
         StorageError::Aborted => error_response(StatusCode::BAD_REQUEST, "upload terputus"),
         StorageError::Io(msg) => {
@@ -377,6 +378,38 @@ async fn files_mkdir(
     }
 }
 
+#[derive(Deserialize)]
+struct RenameQuery {
+    #[serde(default)]
+    from: String,
+    #[serde(default)]
+    to: String,
+}
+
+/// Menghapus satu file, atau satu folder kosong, lewat `?path=`.
+async fn files_delete(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<ListQuery>,
+) -> Response {
+    match engine.storage().delete(&q.path) {
+        Ok(()) => Json(json!({ "path": q.path, "deleted": true })).into_response(),
+        Err(e) => storage_error(e),
+    }
+}
+
+/// Mengganti nama atau memindahkan file/folder: `?from=lama&to=baru`.
+async fn files_rename(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<RenameQuery>,
+) -> Response {
+    match engine.storage().rename(&q.from, &q.to) {
+        Ok(()) => Json(json!({ "from": q.from, "to": q.to })).into_response(),
+        Err(e) => storage_error(e),
+    }
+}
+
 pub fn router(engine: ServerEngine) -> Router {
     Router::new()
         .route("/", get(dashboard))
@@ -392,6 +425,8 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/files/upload", post(files_upload))
         .route("/api/files/download", get(files_download))
         .route("/api/files/mkdir", post(files_mkdir))
+        .route("/api/files/delete", post(files_delete))
+        .route("/api/files/rename", post(files_rename))
         .route("/api/ws", get(ws_handler))
         .with_state(engine)
 }

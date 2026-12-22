@@ -32,6 +32,7 @@ pub enum StorageError {
     NotDirectory,
     IsDirectory,
     AlreadyExists,
+    NotEmpty,
     TooLarge,
     Aborted,
     Io(String),
@@ -189,6 +190,56 @@ impl Storage {
             return Err(StorageError::AlreadyExists);
         }
         fs::rename(part, target).map_err(io_err)
+    }
+
+    /// Menghapus satu file, atau satu folder yang kosong. Root dan symlink tidak bisa dihapus.
+    pub fn delete(&self, rel: &str) -> Result<(), StorageError> {
+        let target = self.resolve(rel)?;
+        if target == self.root {
+            return Err(StorageError::InvalidPath);
+        }
+        let meta = target.symlink_metadata().map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => StorageError::NotFound,
+            _ => io_err(e),
+        })?;
+        if meta.file_type().is_symlink() {
+            return Err(StorageError::InvalidPath);
+        }
+        if meta.is_dir() {
+            let mut entries = fs::read_dir(&target).map_err(io_err)?;
+            if entries.next().is_some() {
+                return Err(StorageError::NotEmpty);
+            }
+            fs::remove_dir(&target).map_err(io_err)
+        } else {
+            fs::remove_file(&target).map_err(io_err)
+        }
+    }
+
+    /// Mengganti nama atau memindahkan satu file/folder. Tujuan tidak boleh sudah ada.
+    /// Memindahkan folder ke dalam dirinya sendiri ditolak.
+    pub fn rename(&self, from: &str, to: &str) -> Result<(), StorageError> {
+        let src = self.resolve(from)?;
+        if src == self.root {
+            return Err(StorageError::InvalidPath);
+        }
+        let src_name = src.file_name().ok_or(StorageError::InvalidPath)?;
+        check_name(src_name)?;
+        let meta = src.symlink_metadata().map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => StorageError::NotFound,
+            _ => io_err(e),
+        })?;
+        if meta.file_type().is_symlink() {
+            return Err(StorageError::InvalidPath);
+        }
+        let dst = self.checked_write_target(to)?;
+        if dst.symlink_metadata().is_ok() {
+            return Err(StorageError::AlreadyExists);
+        }
+        if meta.is_dir() && dst.starts_with(&src) {
+            return Err(StorageError::InvalidPath);
+        }
+        fs::rename(&src, &dst).map_err(io_err)
     }
 
     /// Path absolut sebuah file untuk diunduh. Folder dan path yang tidak ada ditolak.
