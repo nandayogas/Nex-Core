@@ -212,6 +212,20 @@ fun ServerScreen() {
         return
     }
 
+    val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
+    val menuScope = androidx.compose.runtime.rememberCoroutineScope()
+    val menu = listOf(
+        DrawerEntry("Dashboard", tab == NexTab.HOME) { tab = NexTab.HOME },
+        DrawerEntry("Cloud Storage", tab == NexTab.CLOUD) { tab = NexTab.CLOUD },
+        DrawerEntry("File Manager", false) { showFiles = true },
+        DrawerEntry("App Manager", false) { showApps = true },
+        DrawerEntry("Web Hosting", false) { showSites = true },
+        DrawerEntry("Developer Tools", false) { showDev = true },
+        DrawerEntry("Network Center", tab == NexTab.NETWORK) { tab = NexTab.NETWORK },
+        DrawerEntry("Settings", tab == NexTab.SETTINGS) { tab = NexTab.SETTINGS },
+    )
+
+    NexDrawer(drawer, menu) {
     Scaffold(
         containerColor = NexColors.Background,
         bottomBar = { NexBottomBar(selected = tab, onSelect = { tab = it }) },
@@ -225,6 +239,9 @@ fun ServerScreen() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                androidx.compose.material3.TextButton(onClick = { menuScope.launch { drawer.open() } }) {
+                    Text("☰ Menu", color = NexColors.TextPrimary)
+                }
                 Text("NEX VPS", color = NexColors.TextPrimary, style = MaterialTheme.typography.headlineSmall)
                 Text(
                     "Your Android. Your Private Infrastructure.",
@@ -275,5 +292,6 @@ fun ServerScreen() {
                 NexTab.SETTINGS -> SettingsTab(device = device, diag = diag, logs = logs)
             }
         }
+    }
     }
 }
