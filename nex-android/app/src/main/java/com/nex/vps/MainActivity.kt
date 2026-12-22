@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,24 +60,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val notifPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            // Lanjut ke izin baterai setelah jawaban notifikasi, apa pun jawabannya.
+            askBatteryExemption()
+        }
+
     /** Izin notifikasi dulu, lalu izin baterai, tanpa perlu tombol. */
     private fun askPermissionsAutomatically() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             askBatteryExemption()
         }
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_NOTIF) askBatteryExemption()
     }
 
     /** Menampilkan dialog sistem "Izinkan" untuk tidak dibatasi baterai, sampai diizinkan. */
