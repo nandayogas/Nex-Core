@@ -1,7 +1,6 @@
 package com.nex.vps
 
 import android.os.Bundle
-import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -55,10 +56,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun ServerScreen() {
+    val context = LocalContext.current
     var state by remember { mutableStateOf("TIDAK DIKETAHUI") }
     var lastError by remember { mutableStateOf<String?>(null) }
     var logs by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
+    var device by remember { mutableStateOf<DeviceInfo?>(null) }
     val scope = rememberCoroutineScope()
 
     fun refresh() {
@@ -88,10 +91,15 @@ fun ServerScreen() {
         }
     }
 
-    // Segarkan status dan log setiap 2 detik.
+    // Segarkan status dan log setiap 2 detik, dan data perangkat setiap 5 detik.
     LaunchedEffect(Unit) {
+        var tick = 0
         while (true) {
             refresh()
+            if (tick % 3 == 0) {
+                device = DeviceDetector.collect(context)
+            }
+            tick++
             delay(2000)
         }
     }
@@ -126,6 +134,8 @@ fun ServerScreen() {
                 Text("Stop")
             }
         }
+
+        DeviceSection(device)
 
         Text("Log", style = MaterialTheme.typography.titleMedium)
         Text(
