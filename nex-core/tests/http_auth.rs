@@ -128,6 +128,7 @@ async fn dashboard_is_public_and_server_control_needs_login() {
     let engine = ServerEngine::new(addr(18122));
     engine.auth().setup("rahasia123").unwrap();
     let token = engine.auth().login("rahasia123").unwrap();
+    engine.start().await.unwrap();
 
     // Halaman dashboard bisa dibuka tanpa login, tapi isinya tidak memuat data server.
     let (code, body) = request(18122, "GET", "/", None, None).await;
