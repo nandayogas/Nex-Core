@@ -3,7 +3,7 @@ use std::{net::SocketAddr, path::Path, sync::Arc};
 use serde::Serialize;
 use tokio::{
     net::TcpListener,
-    sync::{oneshot, RwLock},
+    sync::{broadcast, oneshot, RwLock},
     task::JoinHandle,
 };
 use tracing::{error, info};
@@ -44,6 +44,7 @@ pub struct ServerEngine {
     inner: Arc<RwLock<Inner>>,
     addr: SocketAddr,
     logs: Arc<LogBuffer>,
+    shutdown_tx: broadcast::Sender<()>,
 }
 
 const LOG_CAPACITY: usize = 500;
@@ -74,6 +75,7 @@ impl ServerEngine {
             })),
             addr,
             logs: Arc::new(logs),
+            shutdown_tx: broadcast::channel(4).0,
         }
     }
 
@@ -101,6 +103,11 @@ impl ServerEngine {
     /// Log terbaru dari engine (maksimal 200 entri).
     pub fn logs(&self) -> Vec<LogEntry> {
         self.logs.recent(200)
+    }
+
+    /// Sinyal berhenti untuk koneksi yang berumur panjang, misalnya WebSocket.
+    pub fn shutdown_signal(&self) -> broadcast::Receiver<()> {
+        self.shutdown_tx.subscribe()
     }
 
     pub async fn start(&self) -> Result<(), CoreError> {
@@ -169,6 +176,8 @@ impl ServerEngine {
         g.state = ServerState::Stopping;
         self.logs.push("INFO", "server STOPPING");
 
+        // Beri tahu koneksi WebSocket dulu, lalu hentikan listener HTTP.
+        let _ = self.shutdown_tx.send(());
         if let Some(tx) = g.shutdown.take() {
             let _ = tx.send(());
         }

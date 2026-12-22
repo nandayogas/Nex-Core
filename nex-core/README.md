@@ -44,3 +44,8 @@ Build untuk Android (butuh Android NDK):
     cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release
 
 Catatan: kode ini belum pernah dikompilasi di sisi saya. Build Android belum diuji.
+
+## WebSocket
+
+- `GET /api/ws` (upgrade WebSocket): setiap 2 detik server mengirim JSON
+  `{"type":"snapshot","status":{...},"logs":[...]}`. Saat server berhenti, koneksi ditutup.
