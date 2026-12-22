@@ -31,12 +31,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -96,6 +98,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun ServerScreen() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf("TIDAK DIKETAHUI") }
     var addr by remember { mutableStateOf(BIND_ADDR) }
     var lastError by remember { mutableStateOf<String?>(null) }
@@ -140,6 +143,40 @@ fun ServerScreen() {
         }
     }
 
+    fun startServer() {
+        message = ""
+        val bind: String? = if (lan) {
+            val ip = LanAddress.wifiIpv4()
+            if (ip == null) {
+                message = "Wi-Fi belum terhubung. Sambungkan Wi-Fi, atau matikan Akses LAN."
+                null
+            } else {
+                "$ip:$LAN_PORT"
+            }
+        } else {
+            BIND_ADDR
+        }
+        if (bind != null) ServerService.start(context, bind)
+    }
+
+    fun stopServer() {
+        message = ""
+        ServerService.stop(context)
+    }
+
+    fun restartServer() {
+        scope.launch {
+            stopServer()
+            // Tunggu sampai engine benar-benar berhenti, maksimal 5 detik, baru start lagi.
+            var waited = 0
+            while (state != "STOPPED" && state != "ERROR" && waited < 25) {
+                delay(200)
+                waited++
+            }
+            startServer()
+        }
+    }
+
     if (showFiles) {
         FileManagerScreen(base = addr, onBack = { showFiles = false })
         return
@@ -153,43 +190,23 @@ fun ServerScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("NEX VPS", style = MaterialTheme.typography.headlineMedium)
-        Text("Status: $state", style = MaterialTheme.typography.titleMedium)
-        Text("Alamat: $addr", style = MaterialTheme.typography.bodyMedium)
 
-        lastError?.let {
-            Text("Error terakhir: $it", color = MaterialTheme.colorScheme.error)
-        }
+        DashboardScreen(
+            serverState = state,
+            address = if (state == "RUNNING") addr else null,
+            lastError = lastError,
+            device = device,
+            onStart = { startServer() },
+            onStop = { stopServer() },
+            onRestart = { restartServer() },
+        )
+
         if (message.isNotEmpty()) {
             Text(message, color = MaterialTheme.colorScheme.error)
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                message = ""
-                val bind: String? = if (lan) {
-                    val ip = LanAddress.wifiIpv4()
-                    if (ip == null) {
-                        message = "Wi-Fi belum terhubung. Sambungkan Wi-Fi, atau matikan Akses LAN."
-                        null
-                    } else {
-                        "$ip:$LAN_PORT"
-                    }
-                } else {
-                    BIND_ADDR
-                }
-                if (bind != null) ServerService.start(context, bind)
-            }) {
-                Text("Start")
-            }
-            Button(onClick = {
-                message = ""
-                ServerService.stop(context)
-            }) {
-                Text("Stop")
-            }
-            Button(onClick = { showFiles = true }) {
-                Text("File Manager")
-            }
+        Button(onClick = { showFiles = true }) {
+            Text("File Manager")
         }
 
         Row(
