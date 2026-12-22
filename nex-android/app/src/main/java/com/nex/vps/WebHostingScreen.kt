@@ -121,6 +121,15 @@ object SitesApi {
         postJson("http://$base/api/sites/delete", token, JSONObject().put("name", name))
     }
 
+    /** Hostname kosong berarti menghapus hostname situs. */
+    fun setHost(base: String, token: String, name: String, hostname: String) {
+        postJson(
+            "http://$base/api/sites/host",
+            token,
+            JSONObject().put("name", name).put("hostname", hostname)
+        )
+    }
+
     /** Log akses situs, terbaru dulu, dari endpoint /api/sites/logs. */
     fun logs(base: String, token: String, name: String): List<AccessItem> {
         val c = conn("http://$base/api/sites/logs?name=${FileApi.enc(name)}&limit=100", "GET", token)
@@ -168,6 +177,8 @@ fun WebHostingScreen(base: String, onBack: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var newName by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<String?>(null) }
+    var hostTarget by remember { mutableStateOf<String?>(null) }
+    var hostText by remember { mutableStateOf("") }
     var uploadTarget by remember { mutableStateOf<String?>(null) }
     var logTarget by remember { mutableStateOf<String?>(null) }
     var logItems by remember { mutableStateOf<List<AccessItem>>(emptyList()) }
@@ -246,6 +257,32 @@ fun WebHostingScreen(base: String, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = onBack) { Text("Batal") } }
         )
         return
+    }
+
+    hostTarget?.let { name ->
+        AlertDialog(
+            onDismissRequest = { hostTarget = null },
+            title = { Text("Hostname $name") },
+            text = {
+                OutlinedTextField(
+                    value = hostText,
+                    onValueChange = { hostText = it },
+                    label = { Text("Contoh: blog.lan (kosong = hapus)") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val host = hostText.trim()
+                    hostTarget = null
+                    val t = token ?: return@TextButton
+                    call({ SitesApi.setHost(base, t, name, host) }) {
+                        message = if (host.isEmpty()) "Hostname $name dihapus." else "Hostname $name: $host"
+                    }
+                }) { Text("Simpan") }
+            },
+            dismissButton = { TextButton(onClick = { hostTarget = null }) { Text("Batal") } }
+        )
     }
 
     pendingDelete?.let { name ->
@@ -426,6 +463,13 @@ fun WebHostingScreen(base: String, onBack: () -> Unit) {
                                 call({ SitesApi.logs(base, t, site.name) }) { logItems = it }
                             }
                         ) { Text("Log") }
+                        TextButton(
+                            enabled = !busy,
+                            onClick = {
+                                hostText = ""
+                                hostTarget = site.name
+                            }
+                        ) { Text("Host") }
                         TextButton(
                             enabled = !busy,
                             onClick = { pendingDelete = site.name }
