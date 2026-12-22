@@ -457,11 +457,29 @@ fn site_error(e: crate::sites::SiteError) -> Response {
 
 /// Melayani file situs: `/sites/<nama>/<path>`. Tanpa login, hanya untuk situs yang aktif.
 /// Path `sites/<nama>/` otomatis memakai `index.html`.
-async fn site_serve(State(engine): State<ServerEngine>, Path(rest): Path<String>) -> Response {
+async fn site_serve(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    State(engine): State<ServerEngine>,
+    Path(rest): Path<String>,
+) -> Response {
     let (name, rel) = match rest.split_once('/') {
         Some((n, r)) => (n, r),
         None => (rest.as_str(), ""),
     };
+    let response = serve_site_file(&engine, name, rel).await;
+    // Hanya nama situs yang valid yang dicatat, supaya log tidak penuh sampah.
+    if crate::sites::valid_name(name) {
+        let _ = engine.sites().record_access(
+            name,
+            &format!("/sites/{rest}"),
+            response.status().as_u16(),
+            &peer.ip().to_string(),
+        );
+    }
+    response
+}
+
+async fn serve_site_file(engine: &ServerEngine, name: &str, rel: &str) -> Response {
     if !crate::sites::valid_name(name) {
         return not_found();
     }
@@ -496,6 +514,27 @@ async fn site_serve(State(engine): State<ServerEngine>, Path(rest): Path<String>
     );
     headers.insert(CONTENT_LENGTH, HeaderValue::from(len));
     response
+}
+
+#[derive(Deserialize)]
+struct AccessQuery {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
+/// Log akses situs, terbaru dulu. `?name=` untuk satu situs, `?limit=` 1 sampai 500 (default 100).
+async fn sites_logs(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<AccessQuery>,
+) -> Response {
+    let limit = q.limit.unwrap_or(100).clamp(1, 500) as i64;
+    match engine.sites().access_logs(q.name.as_deref(), limit) {
+        Ok(logs) => Json(json!({ "logs": logs })).into_response(),
+        Err(e) => site_error(e),
+    }
 }
 
 async fn sites_list(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
@@ -578,6 +617,7 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/ws", get(ws_handler))
         .route("/sites/*rest", get(site_serve))
         .route("/api/sites", get(sites_list).post(sites_create))
+        .route("/api/sites/logs", get(sites_logs))
         .route("/api/sites/toggle", post(sites_toggle))
         .route("/api/sites/delete", post(sites_delete))
         .with_state(engine)

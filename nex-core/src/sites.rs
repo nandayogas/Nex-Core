@@ -36,6 +36,28 @@ pub enum SiteError {
     Internal(String),
 }
 
+/// Batas jumlah baris log akses. Baris paling lama dibuang agar penyimpanan tetap kecil.
+const MAX_ACCESS_ROWS: i64 = 5000;
+
+const ACCESS_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS site_access (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     ts INTEGER NOT NULL,
+     site TEXT NOT NULL,
+     path TEXT NOT NULL,
+     status INTEGER NOT NULL,
+     ip TEXT NOT NULL
+ );";
+
+/// Satu baris log akses situs.
+#[derive(Debug, Clone, Serialize)]
+pub struct AccessEntry {
+    pub ts: i64,
+    pub site: String,
+    pub path: String,
+    pub status: u16,
+    pub ip: String,
+}
+
 pub struct SiteStore {
     conn: Mutex<Connection>,
 }
@@ -61,6 +83,7 @@ impl SiteStore {
                  active INTEGER NOT NULL DEFAULT 1
              );",
         )?;
+        conn.execute_batch(ACCESS_SCHEMA)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -129,6 +152,51 @@ impl SiteStore {
             .optional()
             .map_err(internal)?;
         Ok(active == Some(1))
+    }
+
+    /// Mencatat satu permintaan ke situs. Baris lama dibuang jika melewati batas.
+    pub fn record_access(&self, site: &str, path: &str, status: u16, ip: &str) -> Result<(), SiteError> {
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let path: String = path.chars().take(256).collect();
+        let conn = self.conn();
+        conn.execute(
+            "INSERT INTO site_access (ts, site, path, status, ip) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![ts, site, path, status as i64, ip],
+        )
+        .map_err(internal)?;
+        conn.execute(
+            "DELETE FROM site_access WHERE id <= (SELECT MAX(id) FROM site_access) - ?1",
+            params![MAX_ACCESS_ROWS],
+        )
+        .map_err(internal)?;
+        Ok(())
+    }
+
+    /// Log akses terbaru dulu. `site` kosong berarti semua situs.
+    pub fn access_logs(&self, site: Option<&str>, limit: i64) -> Result<Vec<AccessEntry>, SiteError> {
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare(
+                "SELECT ts, site, path, status, ip FROM site_access
+                 WHERE ?1 IS NULL OR site = ?1
+                 ORDER BY id DESC LIMIT ?2",
+            )
+            .map_err(internal)?;
+        let rows = stmt
+            .query_map(params![site, limit], |r| {
+                Ok(AccessEntry {
+                    ts: r.get(0)?,
+                    site: r.get(1)?,
+                    path: r.get(2)?,
+                    status: r.get::<_, i64>(3)? as u16,
+                    ip: r.get(4)?,
+                })
+            })
+            .map_err(internal)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(internal)
     }
 
     pub fn list(&self) -> Result<Vec<Site>, SiteError> {
