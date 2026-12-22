@@ -46,18 +46,6 @@ async fn request(
     (status, payload)
 }
 
-/// Tunggu sampai /api/status memuat teks `want`, misalnya "STOPPED".
-async fn wait_for_state(port: u16, token: &str, want: &str) {
-    for _ in 0..50 {
-        let (_, body) = request(port, "GET", "/api/status", Some(token), None).await;
-        if body.contains(want) {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("state tidak berubah ke {want}");
-}
-
 #[tokio::test]
 async fn protected_endpoints_require_login() {
     let engine = ServerEngine::new(addr(18120));
@@ -136,7 +124,7 @@ async fn wrong_password_is_rejected_over_http() {
 }
 
 #[tokio::test]
-async fn dashboard_is_public_and_server_control_needs_login() {
+async fn dashboard_is_public_and_start_stop_is_not_exposed_over_http() {
     let engine = ServerEngine::new(addr(18122));
     engine.auth().setup("rahasia123").unwrap();
     let token = engine.auth().login("rahasia123").unwrap();
@@ -147,22 +135,14 @@ async fn dashboard_is_public_and_server_control_needs_login() {
     assert_eq!(code, 200);
     assert!(body.contains("NEX VPS"), "{body}");
 
-    // Kontrol server butuh token.
-    let (code, _) = request(18122, "POST", "/api/server/stop", None, None).await;
-    assert_eq!(code, 401);
+    // Dashboard membaca status dengan token.
+    let (code, body) = request(18122, "GET", "/api/status", Some(&token), None).await;
+    assert_eq!(code, 200);
+    assert!(body.contains("RUNNING"), "{body}");
 
-    // Stop lewat API: respons langsung, lalu state berubah ke STOPPED.
-    let (code, body) = request(18122, "POST", "/api/server/stop", Some(&token), None).await;
-    assert_eq!(code, 200, "{body}");
-    wait_for_state(18122, &token, "STOPPED").await;
+    // Start/Stop tidak lagi lewat HTTP: dashboard ada di server HTTP itu sendiri.
+    let (code, _) = request(18122, "POST", "/api/server/stop", Some(&token), None).await;
+    assert_eq!(code, 404);
 
-    // Start lewat API, lalu status RUNNING.
-    let (code, body) = request(18122, "POST", "/api/server/start", Some(&token), None).await;
-    assert_eq!(code, 200, "{body}");
-    wait_for_state(18122, &token, "RUNNING").await;
-
-    // Stop lagi lewat API.
-    let (code, body) = request(18122, "POST", "/api/server/stop", Some(&token), None).await;
-    assert_eq!(code, 200, "{body}");
-    wait_for_state(18122, &token, "STOPPED").await;
+    engine.stop().await.unwrap();
 }

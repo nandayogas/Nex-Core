@@ -17,7 +17,7 @@ use tracing::error;
 
 use crate::{
     auth::{AuthError, SESSION_TTL_SECS},
-    engine::{ServerEngine, ServerState, StatusView},
+    engine::{ServerEngine, StatusView},
     logs::LogEntry,
 };
 
@@ -155,29 +155,6 @@ async fn dashboard() -> Html<&'static str> {
     Html(DASHBOARD_HTML)
 }
 
-async fn server_start(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
-    match engine.start().await {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(e) => error_response(StatusCode::CONFLICT, &e.to_string()),
-    }
-}
-
-async fn server_stop(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
-    let state = engine.state().await;
-    if state != ServerState::Running {
-        return error_response(
-            StatusCode::CONFLICT,
-            &format!("server tidak sedang berjalan (state {state:?})"),
-        );
-    }
-    // Stop dijalankan di background. Jika ditunggu di sini, shutdown akan menunggu
-    // request ini selesai, sedangkan request ini menunggu shutdown: saling menunggu.
-    tokio::spawn(async move {
-        let _ = engine.stop().await;
-    });
-    Json(json!({ "ok": true, "state": "STOPPING" })).into_response()
-}
-
 /// Status diambil langsung dari engine, bukan nilai tiruan.
 async fn status(_auth: Authed, State(engine): State<ServerEngine>) -> Json<StatusView> {
     Json(engine.snapshot().await)
@@ -238,8 +215,6 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/auth/logout", post(auth_logout))
         .route("/api/status", get(status))
         .route("/api/logs", get(logs))
-        .route("/api/server/start", post(server_start))
-        .route("/api/server/stop", post(server_stop))
         .route("/api/ws", get(ws_handler))
         .with_state(engine)
 }

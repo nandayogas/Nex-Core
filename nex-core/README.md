@@ -63,7 +63,7 @@ mengunci login selama 60 detik.
 
 ## Dashboard web
 
-- `GET /` : halaman dashboard (login, status, log, tombol Start/Stop). Tanpa data server di halaman ini.
-- `POST /api/server/start` dan `POST /api/server/stop` : kontrol server, butuh token.
+- `GET /` : halaman dashboard (login, status, log). Tanpa data server di halaman ini.
+- Start dan Stop server dilakukan dari aplikasi Android, bukan dari dashboard, karena dashboard berjalan di server HTTP itu sendiri.
 
 Dashboard hanya bisa diakses dari HP itu sendiri (`http://localhost:8080`) sampai akses LAN dibuka di Phase 3 berikutnya.

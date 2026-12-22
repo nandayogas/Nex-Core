@@ -45,11 +45,9 @@ input { width:100%; padding:10px; border-radius:8px; border:1px solid #3a3a48; b
     <div class="row"><span>Alamat</span><span id="addr">-</span></div>
     <div class="row"><span>Error terakhir</span><span id="lasterr" class="muted">-</span></div>
     <div>
-      <button id="start-btn">Start</button>
-      <button id="stop-btn" class="secondary">Stop</button>
       <button id="logout-btn" class="secondary">Keluar</button>
     </div>
-    <div id="ctl-err" class="err"></div>
+    <div class="muted">Start dan Stop dilakukan dari aplikasi Android.</div>
   </div>
   <div class="card">
     <div class="muted" style="margin-bottom:6px">Log terbaru</div>
@@ -128,13 +126,6 @@ input { width:100%; padding:10px; border-radius:8px; border:1px solid #3a3a48; b
     };
   }
 
-  async function control(path) {
-    setErr('ctl-err', '');
-    const r = await api(path, { method: 'POST' });
-    if (r.status === 401) { logoutLocal(); return; }
-    if (r.status !== 200) setErr('ctl-err', (r.data && r.data.error) || 'Gagal');
-  }
-
   $('setup-btn').onclick = async () => {
     const a = $('setup-pw').value;
     const b = $('setup-pw2').value;
@@ -165,8 +156,6 @@ input { width:100%; padding:10px; border-radius:8px; border:1px solid #3a3a48; b
     }
   };
 
-  $('start-btn').onclick = () => control('/api/server/start');
-  $('stop-btn').onclick = () => control('/api/server/stop');
   $('logout-btn').onclick = async () => {
     await api('/api/auth/logout', { method: 'POST' });
     logoutLocal();
