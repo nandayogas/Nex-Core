@@ -13,7 +13,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import android.content.Context
+import android.net.TrafficStats
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import com.nex.vps.ui.theme.NexColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 /** Tab Cloud: pemakaian penyimpanan perangkat (nyata) dan pintu masuk Private Cloud. */
 @Composable
@@ -90,6 +102,8 @@ fun NetworkTab(
     port: String,
     onPortChange: (String) -> Unit,
 ) {
+    IpAddressCard()
+    TrafficTodayCard()
     NexCard {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -172,4 +186,90 @@ fun SettingsTab(device: DeviceInfo?, diag: Diagnostics?, logs: String) {
             style = MaterialTheme.typography.bodySmall,
         )
     }
+}
+
+private const val TRAFFIC_PREFS = "nex_traffic"
+
+/** IP address Wi-Fi perangkat, diperbarui tiap 5 detik. Null berarti Wi-Fi belum terhubung. */
+@Composable
+private fun IpAddressCard() {
+    var ip by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            ip = LanAddress.wifiIpv4()
+            delay(5000)
+        }
+    }
+    NexCard(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("IP address Wi-Fi", color = NexColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+        Text(
+            ip ?: "Wi-Fi belum terhubung",
+            color = NexColors.TextPrimary,
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Text(
+            "Server LAN hanya terbuka di alamat ini, bukan di jaringan seluler.",
+            color = NexColors.TextSecondary,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+/**
+ * Traffic hari ini dari TrafficStats. TrafficStats menghitung sejak perangkat hidup, jadi
+ * aplikasi menyimpan titik awal per hari. Angkanya dihitung sejak aplikasi pertama kali
+ * membaca data hari itu. Kalau perangkat restart, titik awal diatur ulang.
+ */
+@Composable
+private fun TrafficTodayCard() {
+    val context = LocalContext.current
+    var downToday by remember { mutableStateOf<Long?>(null) }
+    var upToday by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences(TRAFFIC_PREFS, Context.MODE_PRIVATE)
+        while (true) {
+            val rx = TrafficStats.getTotalRxBytes()
+            val tx = TrafficStats.getTotalTxBytes()
+            if (rx < 0 || tx < 0) {
+                downToday = null
+                upToday = null
+            } else {
+                val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                val savedDay = prefs.getString("day", null)
+                val baseRx = prefs.getLong("rx", rx)
+                val baseTx = prefs.getLong("tx", tx)
+                if (savedDay != today || rx < baseRx || tx < baseTx) {
+                    prefs.edit().putString("day", today).putLong("rx", rx).putLong("tx", tx).apply()
+                    downToday = 0L
+                    upToday = 0L
+                } else {
+                    downToday = rx - baseRx
+                    upToday = tx - baseTx
+                }
+            }
+            delay(5000)
+        }
+    }
+
+    NexCard(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Traffic hari ini", color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
+        Text(
+            "↓ ${downToday?.let { formatTraffic(it) } ?: "—"}    ↑ ${upToday?.let { formatTraffic(it) } ?: "—"}",
+            color = NexColors.Accent,
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Text(
+            "Seluruh perangkat, dihitung sejak aplikasi membaca data hari ini.",
+            color = NexColors.TextSecondary,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+private fun formatTraffic(b: Long): String = when {
+    b < 1024 -> "$b B"
+    b < 1024L * 1024 -> "%.1f KB".format(b / 1024.0)
+    b < 1024L * 1024 * 1024 -> "%.1f MB".format(b / (1024.0 * 1024))
+    else -> "%.2f GB".format(b / (1024.0 * 1024 * 1024))
 }
