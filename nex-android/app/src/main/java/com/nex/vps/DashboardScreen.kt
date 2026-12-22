@@ -34,6 +34,7 @@ fun DashboardScreen(
     device: DeviceInfo?,
     logs: String,
     uptimeSecs: Long?,
+    activeClients: Int?,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onRestart: () -> Unit,
@@ -74,7 +75,12 @@ fun DashboardScreen(
                 if (uptimeSecs != null) "sejak Start" else "server mati",
                 Modifier.weight(1f),
             )
-            MetricTile("Koneksi aktif", "—", "belum tersedia", Modifier.weight(1f))
+            MetricTile(
+                "Koneksi aktif",
+                activeClients?.toString() ?: "—",
+                if (activeClients != null) "IP, 5 menit terakhir" else "server mati",
+                Modifier.weight(1f),
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             MetricTile(

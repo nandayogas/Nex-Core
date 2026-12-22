@@ -38,6 +38,8 @@ pub struct StatusView {
     pub last_error: Option<String>,
     /// Lama server berjalan sejak Start terakhir; kosong jika tidak RUNNING.
     pub uptime_secs: Option<u64>,
+    /// Jumlah IP yang mengirim request dalam 5 menit terakhir; kosong jika tidak RUNNING.
+    pub active_clients: Option<usize>,
 }
 
 struct Inner {
@@ -148,6 +150,10 @@ impl ServerEngine {
     pub async fn snapshot(&self) -> StatusView {
         let g = self.inner.read().await;
         StatusView {
+            active_clients: match g.state {
+                ServerState::Running => Some(self.requests.clients(5 * 60 * 1000).len()),
+                _ => None,
+            },
             state: g.state,
             addr: self.addr.to_string(),
             last_error: g.last_error.clone(),
