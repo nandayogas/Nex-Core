@@ -1,23 +1,30 @@
 package com.nex.vps
 
 import androidx.compose.foundation.layout.*
+import android.net.TrafficStats
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nex.vps.ui.theme.NexColors
+import kotlinx.coroutines.delay
 
 /**
  * Layout Dashboard sesuai sketsa. Hanya menampilkan data nyata:
  * - Status dan alamat dari engine.
  * - RAM, storage, dan jumlah core dari DeviceInfo.
  * - Log terbaru dari engine.
- * Nilai yang belum punya sumber data (CPU %, uptime, koneksi, network) ditampilkan "—".
+ * Nilai yang belum punya sumber data (CPU %, uptime, koneksi aktif) ditampilkan "—".
  */
 @Composable
 fun DashboardScreen(
@@ -84,13 +91,62 @@ fun DashboardScreen(
                 device?.let { "kosong dari %.1f GB".format(it.storageTotalGb) } ?: "",
                 Modifier.weight(1f),
             )
-            MetricTile("Network", "—", "belum tersedia", Modifier.weight(1f))
+            NetworkTile(Modifier.weight(1f))
         }
 
         ControlRow(running = running, busy = busy, onStart = onStart, onStop = onStop, onRestart = onRestart)
 
         ActivityCard(logs)
     }
+}
+
+/**
+ * Kecepatan jaringan perangkat dari TrafficStats, dihitung dari selisih byte tiap 2 detik.
+ * Angka ini untuk seluruh perangkat, bukan hanya aplikasi. Jika perangkat tidak mendukung
+ * statistik ini (nilai -1), tile tetap menampilkan "belum tersedia".
+ */
+@Composable
+private fun NetworkTile(modifier: Modifier) {
+    var downRate by remember { mutableStateOf<Double?>(null) }
+    var upRate by remember { mutableStateOf<Double?>(null) }
+
+    LaunchedEffect(Unit) {
+        var lastRx = TrafficStats.getTotalRxBytes()
+        var lastTx = TrafficStats.getTotalTxBytes()
+        var lastTime = System.nanoTime()
+        while (true) {
+            delay(2000)
+            val rx = TrafficStats.getTotalRxBytes()
+            val tx = TrafficStats.getTotalTxBytes()
+            val now = System.nanoTime()
+            val seconds = (now - lastTime) / 1e9
+            if (rx < 0 || tx < 0 || lastRx < 0 || lastTx < 0 || seconds <= 0) {
+                downRate = null
+                upRate = null
+            } else {
+                downRate = ((rx - lastRx) / seconds).coerceAtLeast(0.0)
+                upRate = ((tx - lastTx) / seconds).coerceAtLeast(0.0)
+            }
+            lastRx = rx
+            lastTx = tx
+            lastTime = now
+        }
+    }
+
+    val down = downRate
+    val up = upRate
+    MetricTile(
+        title = "Network",
+        value = if (down == null) "—" else "↓ ${formatRate(down)}",
+        sub = if (up == null) "belum tersedia" else "↑ ${formatRate(up)} · perangkat",
+        modifier = modifier,
+    )
+}
+
+private fun formatRate(bytesPerSec: Double): String = when {
+    bytesPerSec < 1024 -> "%.0f B/s".format(bytesPerSec)
+    bytesPerSec < 1024 * 1024 -> "%.1f KB/s".format(bytesPerSec / 1024)
+    else -> "%.1f MB/s".format(bytesPerSec / (1024 * 1024))
 }
 
 @Composable
