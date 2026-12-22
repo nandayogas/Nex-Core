@@ -31,7 +31,10 @@ class ServerService : Service() {
             ACTION_START -> {
                 val bind = intent.getStringExtra(EXTRA_BIND) ?: DEFAULT_BIND
                 // Harus dipanggil dalam 5 detik setelah startForegroundService.
-                goForeground("Menjalankan server di $bind")
+                if (!goForeground("Menjalankan server di $bind")) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 Thread {
                     val ok = NativeBridge.isLoaded && NativeBridge.nativeStart(bind)
                     // Jika gagal dan server memang tidak berjalan, lepas notifikasi.
@@ -52,21 +55,37 @@ class ServerService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onDestroy() {
+        running = false
+        super.onDestroy()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun isRunning(): Boolean =
         NativeBridge.isLoaded && NativeBridge.nativeStatus().contains("\"state\":\"RUNNING\"")
 
-    private fun goForeground(text: String) {
-        val notification = buildNotification(text)
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIF_ID, notification)
+    /** Mengembalikan false jika startForeground gagal, dan alasannya disimpan di lastServiceError. */
+    private fun goForeground(text: String): Boolean {
+        return try {
+            val notification = buildNotification(text)
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+            running = true
+            lastServiceError = null
+            true
+        } catch (e: Exception) {
+            running = false
+            lastServiceError = "startForeground gagal: ${e.javaClass.simpleName}: ${e.message}"
+            false
         }
     }
 
     private fun stopForegroundCompat() {
+        running = false
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
@@ -89,9 +108,13 @@ class ServerService : Service() {
         const val ACTION_START = "com.nex.vps.START"
         const val ACTION_STOP = "com.nex.vps.STOP"
         const val EXTRA_BIND = "bind"
+        const val CHANNEL_ID = "nex_server"
         private const val DEFAULT_BIND = "127.0.0.1:8080"
-        private const val CHANNEL_ID = "nex_server"
         private const val NOTIF_ID = 1
+
+        /** Diisi oleh service, dibaca panel diagnosis. */
+        @Volatile var running: Boolean = false
+        @Volatile var lastServiceError: String? = null
 
         fun start(context: Context, bind: String) {
             val intent = Intent(context, ServerService::class.java)

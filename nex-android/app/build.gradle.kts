@@ -12,8 +12,8 @@ android {
         applicationId = "com.nex.vps"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.3.0"
+        versionCode = 3
+        versionName = "0.4.0"
 
         // Engine Rust dibuild hanya untuk ARM64 (prioritas awal PRD).
         ndk {

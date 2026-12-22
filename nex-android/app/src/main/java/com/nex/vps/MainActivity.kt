@@ -66,6 +66,7 @@ fun ServerScreen() {
     var logs by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var device by remember { mutableStateOf<DeviceInfo?>(null) }
+    var diag by remember { mutableStateOf<Diagnostics?>(null) }
 
     fun refresh() {
         if (!NativeBridge.isLoaded) {
@@ -84,11 +85,12 @@ fun ServerScreen() {
         }
     }
 
-    // Segarkan status dan log setiap 2 detik, dan data perangkat setiap 5 detik.
+    // Segarkan status dan log setiap 2 detik, perangkat dan diagnosis setiap 6 detik.
     LaunchedEffect(Unit) {
         var tick = 0
         while (true) {
             refresh()
+            diag = DiagnosticsCollector.collect(context)
             if (tick % 3 == 0) {
                 device = DeviceDetector.collect(context)
             }
@@ -131,6 +133,7 @@ fun ServerScreen() {
         }
 
         DeviceSection(device)
+        DiagnosticsSection(diag)
 
         Text("Log", style = MaterialTheme.typography.titleMedium)
         Text(
