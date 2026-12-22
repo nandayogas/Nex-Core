@@ -2,21 +2,21 @@ package com.nex.vps.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Palet dasar NEX VPS, diambil dari mockup. Nilai ini perkiraan:
-// cocokkan lagi dengan eyedropper dari desain final sebelum dipakai permanen.
+// Palet NEX VPS, diambil dari sketsa desain final.
 object NexColors {
-    val Background = Color(0xFF0D101D)      // latar utama, gelap
-    val BackgroundDeep = Color(0xFF030811)  // latar paling gelap (header, layar penuh)
-    val Surface = Color(0xFF131328)         // kartu dan panel
-    val SurfaceRow = Color(0xFF252530)      // baris daftar file
+    val Background = Color(0xFF0A0E1A)      // latar utama
+    val BackgroundDeep = Color(0xFF070A12)  // bilah bawah
+    val Surface = Color(0xFF121829)         // kartu
+    val SurfaceRow = Color(0xFF1B2238)      // baris dan track grafik
+    val Border = Color(0xFF232B45)          // garis tipis kartu
 
-    val Primary = Color(0xFF6821EA)         // tombol utama (Restart, Kelola)
-    val PrimaryLight = Color(0xFF9D5CF8)    // tombol Upload dan aksen ringan
+    val Primary = Color(0xFF7C3AED)         // tombol utama
+    val PrimaryLight = Color(0xFFA78BFA)    // teks dan aksen ungu terang
 
-    val Online = Color(0xFF04A959)          // Start, status Online, Running
-    val Danger = Color(0xFFE92548)          // Stop
-    val Accent = Color(0xFF00BACA)          // cincin grafik, aksen cyan
+    val Online = Color(0xFF22C55E)          // Start, Online, Running
+    val Danger = Color(0xFFEF4444)          // Stop, error
+    val Accent = Color(0xFF22D3EE)          // cincin grafik, nilai cyan
 
-    val TextPrimary = Color(0xFFF2F2F7)
-    val TextSecondary = Color(0xFF9CA3AF)
+    val TextPrimary = Color(0xFFF1F5F9)
+    val TextSecondary = Color(0xFF8B93A7)
 }

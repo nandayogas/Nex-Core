@@ -12,20 +12,19 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import com.nex.vps.ui.theme.NexTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.nex.vps.ui.theme.NexColors
+import com.nex.vps.ui.theme.NexTheme
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,6 +109,7 @@ fun ServerScreen() {
     var diag by remember { mutableStateOf<Diagnostics?>(null) }
     var lan by remember { mutableStateOf(prefs(context).getBoolean(KEY_LAN, false)) }
     var lanIp by remember { mutableStateOf<String?>(null) }
+    var tab by remember { mutableStateOf(NexTab.HOME) }
     var showFiles by remember { mutableStateOf(false) }
     var showSites by remember { mutableStateOf(false) }
     var showApps by remember { mutableStateOf(false) }
@@ -180,98 +182,78 @@ fun ServerScreen() {
         }
     }
 
+    // Layar penuh untuk alat yang dibuka dari tab Cloud dan Tools.
     if (showFiles) {
         FileManagerScreen(base = addr, onBack = { showFiles = false })
         return
     }
-
     if (showSites) {
         WebHostingScreen(base = addr, onBack = { showSites = false })
         return
     }
-
     if (showApps) {
         AppManagerScreen(base = addr, onBack = { showApps = false })
         return
     }
-
     if (showDev) {
         DevToolsScreen(base = addr, onBack = { showDev = false })
         return
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("NEX VPS", style = MaterialTheme.typography.headlineMedium)
-
-        DashboardScreen(
-            serverState = state,
-            address = if (state == "RUNNING") addr else null,
-            lastError = lastError,
-            device = device,
-            onStart = { startServer() },
-            onStop = { stopServer() },
-            onRestart = { restartServer() },
-        )
-
-        if (message.isNotEmpty()) {
-            Text(message, color = MaterialTheme.colorScheme.error)
-        }
-
-        Button(onClick = { showFiles = true }) {
-            Text("File Manager")
-        }
-
-        Button(onClick = { showSites = true }) {
-            Text("Web Hosting")
-        }
-
-        Button(onClick = { showApps = true }) {
-            Text("App Manager")
-        }
-
-        Button(onClick = { showDev = true }) {
-            Text("Developer Tools")
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+    Scaffold(
+        containerColor = NexColors.Background,
+        bottomBar = { NexBottomBar(selected = tab, onSelect = { tab = it }) },
+    ) { inner ->
+        Column(
+            modifier = Modifier
+                .padding(inner)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Akses dari LAN (Wi-Fi)", style = MaterialTheme.typography.bodyMedium)
-            Switch(
-                checked = lan,
-                onCheckedChange = {
-                    lan = it
-                    prefs(context).edit().putBoolean(KEY_LAN, it).apply()
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("NEX VPS", color = NexColors.TextPrimary, style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "Your Android. Your Private Infrastructure.",
+                    color = NexColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
+            when (tab) {
+                NexTab.HOME -> {
+                    DashboardScreen(
+                        serverState = state,
+                        address = if (state == "RUNNING") addr else null,
+                        lastError = lastError,
+                        device = device,
+                        logs = logs,
+                        onStart = { startServer() },
+                        onStop = { stopServer() },
+                        onRestart = { restartServer() },
+                    )
+                    if (message.isNotEmpty()) {
+                        Text(message, color = NexColors.Danger, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
-            )
+                NexTab.CLOUD -> CloudTab(device = device, onOpenFiles = { showFiles = true })
+                NexTab.TOOLS -> ToolsTab(
+                    onWebHosting = { showSites = true },
+                    onAppManager = { showApps = true },
+                    onDevTools = { showDev = true },
+                )
+                NexTab.NETWORK -> NetworkTab(
+                    lan = lan,
+                    lanAddress = if (lan) "http://${lanIp ?: "Wi-Fi belum terhubung"}:$LAN_PORT" else null,
+                    onLanChange = {
+                        lan = it
+                        prefs(context).edit().putBoolean(KEY_LAN, it).apply()
+                    },
+                    message = message,
+                )
+                NexTab.SETTINGS -> SettingsTab(device = device, diag = diag, logs = logs)
+            }
         }
-        if (lan) {
-            Text(
-                "Alamat LAN: http://${lanIp ?: "Wi-Fi belum terhubung"}:$LAN_PORT",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Text(
-                "Hanya untuk Wi-Fi rumah. Koneksi belum terenkripsi (HTTP). " +
-                    "Berlaku saat Start berikutnya.",
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-
-        DeviceSection(device)
-        DiagnosticsSection(diag)
-
-        Text("Log", style = MaterialTheme.typography.titleMedium)
-        Text(
-            text = logs.ifEmpty { "(belum ada log)" },
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 }
