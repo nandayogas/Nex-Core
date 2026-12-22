@@ -14,6 +14,7 @@ use crate::{
     error::CoreError,
     http,
     logs::{LogBuffer, LogEntry},
+    sites::SiteStore,
     storage::Storage,
 };
 
@@ -48,6 +49,7 @@ pub struct ServerEngine {
     logs: Arc<LogBuffer>,
     auth: Arc<AuthStore>,
     storage: Arc<Storage>,
+    sites: Arc<SiteStore>,
     shutdown_tx: broadcast::Sender<()>,
 }
 
@@ -62,6 +64,7 @@ impl ServerEngine {
             LogBuffer::new(LOG_CAPACITY),
             AuthStore::in_memory().expect("gagal membuat auth in-memory"),
             Storage::new(root).expect("gagal membuat folder penyimpanan"),
+            SiteStore::in_memory().expect("gagal membuat registry situs in-memory"),
         )
     }
 
@@ -71,12 +74,14 @@ impl ServerEngine {
         let path = db_path.as_ref();
         let store = Arc::new(LogStore::open(path)?);
         let auth = AuthStore::open(path)?;
+        let sites = SiteStore::open(path)?;
         let root = path.parent().unwrap_or(Path::new(".")).join("storage");
         Ok(Self::with_logs(
             addr,
             LogBuffer::with_store(LOG_CAPACITY, store),
             auth,
             Storage::new(root)?,
+            sites,
         ))
     }
 
@@ -86,7 +91,13 @@ impl ServerEngine {
         Ok(self)
     }
 
-    fn with_logs(addr: SocketAddr, logs: LogBuffer, auth: AuthStore, storage: Storage) -> Self {
+    fn with_logs(
+        addr: SocketAddr,
+        logs: LogBuffer,
+        auth: AuthStore,
+        storage: Storage,
+        sites: SiteStore,
+    ) -> Self {
         Self {
             inner: Arc::new(RwLock::new(Inner {
                 state: ServerState::Stopped,
@@ -98,6 +109,7 @@ impl ServerEngine {
             logs: Arc::new(logs),
             auth: Arc::new(auth),
             storage: Arc::new(storage),
+            sites: Arc::new(sites),
             shutdown_tx: broadcast::channel(4).0,
         }
     }
@@ -131,6 +143,11 @@ impl ServerEngine {
     /// Penyimpanan autentikasi admin dan sesi.
     pub fn auth(&self) -> &AuthStore {
         &self.auth
+    }
+
+    /// Registry situs statis.
+    pub fn sites(&self) -> &SiteStore {
+        &self.sites
     }
 
     /// Log terbaru dari engine (maksimal 200 entri).

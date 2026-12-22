@@ -5,7 +5,7 @@ use axum::{
     body::Body,
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        ConnectInfo, FromRequestParts, Query, State,
+        ConnectInfo, FromRequestParts, Path, Query, State,
     },
     http::{
         header::{AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE},
@@ -433,6 +433,131 @@ async fn files_rename(
     }
 }
 
+// ---- Situs statis (Phase 5) ----
+
+fn not_found() -> Response {
+    error_response(StatusCode::NOT_FOUND, "tidak ditemukan")
+}
+
+fn site_error(e: crate::sites::SiteError) -> Response {
+    use crate::sites::SiteError;
+    match e {
+        SiteError::InvalidName => error_response(
+            StatusCode::BAD_REQUEST,
+            "nama situs tidak valid (huruf, angka, - dan _, maksimal 64 karakter)",
+        ),
+        SiteError::Exists => error_response(StatusCode::CONFLICT, "situs sudah ada"),
+        SiteError::NotFound => error_response(StatusCode::NOT_FOUND, "situs tidak ditemukan"),
+        SiteError::Internal(msg) => {
+            error!(error = %msg, "kesalahan registry situs");
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan internal")
+        }
+    }
+}
+
+/// Melayani file situs: `/sites/<nama>/<path>`. Tanpa login, hanya untuk situs yang aktif.
+/// Path `sites/<nama>/` otomatis memakai `index.html`.
+async fn site_serve(State(engine): State<ServerEngine>, Path(rest): Path<String>) -> Response {
+    let (name, rel) = match rest.split_once('/') {
+        Some((n, r)) => (n, r),
+        None => (rest.as_str(), ""),
+    };
+    if !crate::sites::valid_name(name) {
+        return not_found();
+    }
+    match engine.sites().is_active(name) {
+        Ok(true) => {}
+        _ => return not_found(),
+    }
+    let rel = if rel.is_empty() || rel.ends_with('/') {
+        format!("{rel}index.html")
+    } else {
+        rel.to_string()
+    };
+    // Path dicek oleh storage: `..` dan path di luar folder situs ditolak.
+    let path = match engine.storage().file_path(&format!("sites/{name}/{rel}")) {
+        Ok(p) => p,
+        Err(_) => return not_found(),
+    };
+    let file = match tokio::fs::File::open(&path).await {
+        Ok(f) => f,
+        Err(_) => return not_found(),
+    };
+    let len = match file.metadata().await {
+        Ok(m) => m.len(),
+        Err(_) => return not_found(),
+    };
+
+    let mut response = Response::new(Body::from_stream(ReaderStream::new(file)));
+    let headers = response.headers_mut();
+    headers.insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static(crate::sites::mime_for(&path)),
+    );
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(len));
+    response
+}
+
+async fn sites_list(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    match engine.sites().list() {
+        Ok(sites) => Json(json!({ "sites": sites })).into_response(),
+        Err(e) => site_error(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct SiteName {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct SiteToggle {
+    name: String,
+    active: bool,
+}
+
+/// Mendaftarkan situs baru dan membuat folder `sites/<nama>` di penyimpanan.
+async fn sites_create(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<SiteName>,
+) -> Response {
+    if let Err(e) = engine.sites().create(&body.name) {
+        return site_error(e);
+    }
+    // Folder induk `sites` dibuat jika belum ada. Error "sudah ada" diabaikan.
+    let _ = engine.storage().create_dir("sites");
+    if let Err(e) = engine.storage().create_dir(&format!("sites/{}", body.name)) {
+        // Folder gagal dibuat: batalkan pendaftaran supaya registry tidak menggantung.
+        let _ = engine.sites().delete(&body.name);
+        return storage_error(e);
+    }
+    (StatusCode::CREATED, Json(json!({ "name": body.name }))).into_response()
+}
+
+async fn sites_toggle(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<SiteToggle>,
+) -> Response {
+    match engine.sites().set_active(&body.name, body.active) {
+        Ok(()) => Json(json!({ "name": body.name, "active": body.active })).into_response(),
+        Err(e) => site_error(e),
+    }
+}
+
+/// Menghapus situs dari registry. File di `sites/<nama>` tidak ikut dihapus.
+async fn sites_delete(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<SiteName>,
+) -> Response {
+    match engine.sites().delete(&body.name) {
+        Ok(()) => Json(json!({ "name": body.name, "deleted": true })).into_response(),
+        Err(e) => site_error(e),
+    }
+}
+
 pub fn router(engine: ServerEngine) -> Router {
     Router::new()
         .route("/", get(dashboard))
@@ -451,5 +576,9 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/files/delete", post(files_delete))
         .route("/api/files/rename", post(files_rename))
         .route("/api/ws", get(ws_handler))
+        .route("/sites/*rest", get(site_serve))
+        .route("/api/sites", get(sites_list).post(sites_create))
+        .route("/api/sites/toggle", post(sites_toggle))
+        .route("/api/sites/delete", post(sites_delete))
         .with_state(engine)
 }
