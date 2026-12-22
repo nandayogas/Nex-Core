@@ -109,6 +109,7 @@ fun ServerScreen() {
     var lan by remember { mutableStateOf(prefs(context).getBoolean(KEY_LAN, false)) }
     var lanIp by remember { mutableStateOf<String?>(null) }
     var showFiles by remember { mutableStateOf(false) }
+    var showSites by remember { mutableStateOf(false) }
 
     fun refresh() {
         if (!NativeBridge.isLoaded) {
@@ -182,6 +183,11 @@ fun ServerScreen() {
         return
     }
 
+    if (showSites) {
+        WebHostingScreen(base = addr, onBack = { showSites = false })
+        return
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -207,6 +213,10 @@ fun ServerScreen() {
 
         Button(onClick = { showFiles = true }) {
             Text("File Manager")
+        }
+
+        Button(onClick = { showSites = true }) {
+            Text("Web Hosting")
         }
 
         Row(
