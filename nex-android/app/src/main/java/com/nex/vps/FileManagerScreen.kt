@@ -69,7 +69,7 @@ class ApiException(val code: Int, msg: String) : Exception(msg)
 object FileApi {
     fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
-    private fun conn(url: String, method: String, token: String?): HttpURLConnection {
+    internal fun conn(url: String, method: String, token: String?): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
         c.requestMethod = method
         c.connectTimeout = 5000
@@ -78,7 +78,7 @@ object FileApi {
         return c
     }
 
-    private fun errorOf(c: HttpURLConnection): ApiException {
+    internal fun errorOf(c: HttpURLConnection): ApiException {
         val body = try {
             c.errorStream?.bufferedReader()?.readText().orEmpty()
         } catch (e: IOException) {

@@ -5,7 +5,7 @@ use axum::{
     body::Body,
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        ConnectInfo, FromRequestParts, Path, Query, State,
+        ConnectInfo, FromRequestParts, Path, Query, Request, State,
     },
     http::{
         header::{AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE},
@@ -13,6 +13,7 @@ use axum::{
         HeaderMap, HeaderValue, StatusCode,
     },
     response::{Html, IntoResponse, Response},
+    middleware::{self, Next},
     routing::{get, post},
     Json, Router,
 };
@@ -25,8 +26,9 @@ use tokio_util::io::ReaderStream;
 
 use crate::{
     auth::{AuthError, SESSION_TTL_SECS},
-    engine::{ServerEngine, StatusView},
+    engine::{ServerEngine, ServerState, StatusView},
     logs::LogEntry,
+    services::{ServiceError, ServiceId},
     storage::{StorageError, MAX_UPLOAD_BYTES},
 };
 
@@ -597,6 +599,98 @@ async fn sites_delete(
     }
 }
 
+// ---- Manajemen layanan (Phase 4) ----
+
+/// Rute yang tetap bisa dipakai walau API Server dimatikan:
+/// health, login, dan daftar layanan itu sendiri (supaya bisa dinyalakan lagi).
+fn api_exempt(path: &str) -> bool {
+    path == "/api/health" || path.starts_with("/api/auth/") || path.starts_with("/api/services")
+}
+
+/// Menolak permintaan ke layanan yang sedang dimatikan, sebelum handler dijalankan.
+/// Penentuan layanan hanya dari path. Halaman dashboard `/` tidak dijaga.
+async fn service_gate(State(engine): State<ServerEngine>, req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    let required: Vec<ServiceId> = if path.starts_with("/sites/") {
+        vec![ServiceId::WebsiteHosting]
+    } else if path.starts_with("/api/") && !api_exempt(&path) {
+        if path.starts_with("/api/files") || path.starts_with("/api/storage") {
+            vec![ServiceId::ApiServer, ServiceId::FileServer]
+        } else {
+            vec![ServiceId::ApiServer]
+        }
+    } else {
+        Vec::new()
+    };
+
+    for id in required {
+        if !engine.services().is_enabled(id) {
+            return error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                &format!("layanan {} sedang nonaktif", id.label()),
+            );
+        }
+    }
+    next.run(req).await
+}
+
+#[derive(Serialize)]
+struct ServiceView {
+    id: &'static str,
+    label: &'static str,
+    enabled: bool,
+    running: bool,
+    toggleable: bool,
+    detail: String,
+}
+
+/// Daftar layanan. `running` berarti engine sedang RUNNING dan layanan itu aktif.
+async fn services_list(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    let server_up = engine.state().await == ServerState::Running;
+    let port = engine.addr().port();
+    let items: Vec<ServiceView> = engine
+        .services()
+        .list()
+        .into_iter()
+        .map(|(id, enabled)| ServiceView {
+            id: id.key(),
+            label: id.label(),
+            enabled,
+            running: server_up && enabled,
+            toggleable: id.toggleable(),
+            detail: id.detail(port),
+        })
+        .collect();
+    Json(json!({ "services": items })).into_response()
+}
+
+#[derive(Deserialize)]
+struct ServiceToggle {
+    id: String,
+    enabled: bool,
+}
+
+/// Menyalakan atau mematikan layanan. Web Server dan Database tidak bisa diubah.
+async fn services_toggle(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<ServiceToggle>,
+) -> Response {
+    let Some(id) = ServiceId::from_key(&body.id) else {
+        return error_response(StatusCode::NOT_FOUND, "layanan tidak ditemukan");
+    };
+    match engine.services().set_enabled(id, body.enabled) {
+        Ok(()) => Json(json!({ "id": id.key(), "enabled": body.enabled })).into_response(),
+        Err(ServiceError::NotToggleable) => {
+            error_response(StatusCode::BAD_REQUEST, "layanan ini tidak bisa dimatikan")
+        }
+        Err(ServiceError::Internal(msg)) => {
+            error!(error = %msg, "kesalahan penyimpanan layanan");
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan internal")
+        }
+    }
+}
+
 pub fn router(engine: ServerEngine) -> Router {
     Router::new()
         .route("/", get(dashboard))
@@ -620,5 +714,8 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/sites/logs", get(sites_logs))
         .route("/api/sites/toggle", post(sites_toggle))
         .route("/api/sites/delete", post(sites_delete))
+        .route("/api/services", get(services_list))
+        .route("/api/services/toggle", post(services_toggle))
+        .layer(middleware::from_fn_with_state(engine.clone(), service_gate))
         .with_state(engine)
 }

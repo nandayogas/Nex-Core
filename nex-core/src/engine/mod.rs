@@ -14,6 +14,7 @@ use crate::{
     error::CoreError,
     http,
     logs::{LogBuffer, LogEntry},
+    services::ServiceStore,
     sites::SiteStore,
     storage::Storage,
 };
@@ -50,6 +51,7 @@ pub struct ServerEngine {
     auth: Arc<AuthStore>,
     storage: Arc<Storage>,
     sites: Arc<SiteStore>,
+    services: Arc<ServiceStore>,
     shutdown_tx: broadcast::Sender<()>,
 }
 
@@ -65,6 +67,7 @@ impl ServerEngine {
             AuthStore::in_memory().expect("gagal membuat auth in-memory"),
             Storage::new(root).expect("gagal membuat folder penyimpanan"),
             SiteStore::in_memory().expect("gagal membuat registry situs in-memory"),
+            ServiceStore::in_memory().expect("gagal membuat registry layanan in-memory"),
         )
     }
 
@@ -75,6 +78,7 @@ impl ServerEngine {
         let store = Arc::new(LogStore::open(path)?);
         let auth = AuthStore::open(path)?;
         let sites = SiteStore::open(path)?;
+        let services = ServiceStore::open(path)?;
         let root = path.parent().unwrap_or(Path::new(".")).join("storage");
         Ok(Self::with_logs(
             addr,
@@ -82,6 +86,7 @@ impl ServerEngine {
             auth,
             Storage::new(root)?,
             sites,
+            services,
         ))
     }
 
@@ -97,6 +102,7 @@ impl ServerEngine {
         auth: AuthStore,
         storage: Storage,
         sites: SiteStore,
+        services: ServiceStore,
     ) -> Self {
         Self {
             inner: Arc::new(RwLock::new(Inner {
@@ -110,6 +116,7 @@ impl ServerEngine {
             auth: Arc::new(auth),
             storage: Arc::new(storage),
             sites: Arc::new(sites),
+            services: Arc::new(services),
             shutdown_tx: broadcast::channel(4).0,
         }
     }
@@ -148,6 +155,11 @@ impl ServerEngine {
     /// Registry situs statis.
     pub fn sites(&self) -> &SiteStore {
         &self.sites
+    }
+
+    /// Registry layanan (App Manager).
+    pub fn services(&self) -> &ServiceStore {
+        &self.services
     }
 
     /// Log terbaru dari engine (maksimal 200 entri).
