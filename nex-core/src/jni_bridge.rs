@@ -58,3 +58,17 @@ pub extern "system" fn Java_com_nex_vps_NativeBridge_nativeLogs<'local>(
 ) -> jstring {
     to_jstring(&mut env, &bridge::logs_json())
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_nex_vps_NativeBridge_nativeInit<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    db_path: JString<'local>,
+) -> jboolean {
+    let path: String = match env.get_string(&db_path) {
+        Ok(s) => s.into(),
+        Err(_) => return JNI_FALSE,
+    };
+    bridge::init(&path);
+    JNI_TRUE
+}

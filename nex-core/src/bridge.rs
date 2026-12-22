@@ -1,10 +1,10 @@
 //! Lapisan pemanggilan engine dari luar Rust (JNI memakai ini).
 //! Runtime Tokio dimiliki satu kali di sini, dan satu engine dipakai per proses.
-//! Lokasi database diambil dari env NEX_DB (default `nex.db`).
+//! Lokasi database: dari `init()` (Android), lalu env NEX_DB, lalu `nex.db`.
 
 use std::{
     net::SocketAddr,
-    sync::{Mutex, OnceLock},
+    sync::{Mutex, MutexGuard, OnceLock},
 };
 
 use serde_json::json;
@@ -14,6 +14,12 @@ use crate::engine::{ServerEngine, ServerState};
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static ENGINE: Mutex<Option<ServerEngine>> = Mutex::new(None);
+static DB_PATH: Mutex<Option<String>> = Mutex::new(None);
+static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn runtime() -> &'static Runtime {
     RUNTIME.get_or_init(|| {
@@ -26,20 +32,38 @@ fn runtime() -> &'static Runtime {
     })
 }
 
+/// Dipanggil dari Android dengan lokasi database yang pasti bisa ditulis.
+pub fn init(db_path: &str) {
+    *lock(&DB_PATH) = Some(db_path.to_string());
+}
+
 fn db_path() -> String {
-    std::env::var("NEX_DB").unwrap_or_else(|_| "nex.db".to_string())
+    lock(&DB_PATH)
+        .clone()
+        .or_else(|| std::env::var("NEX_DB").ok())
+        .unwrap_or_else(|| "nex.db".to_string())
 }
 
 fn current() -> Option<ServerEngine> {
-    ENGINE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    lock(&ENGINE).clone()
 }
 
 fn replace_engine(engine: ServerEngine) -> ServerEngine {
-    *ENGINE.lock().unwrap_or_else(|e| e.into_inner()) = Some(engine.clone());
+    *lock(&ENGINE) = Some(engine.clone());
     engine
 }
 
+fn new_engine(addr: SocketAddr) -> Result<ServerEngine, String> {
+    ServerEngine::with_db(addr, db_path()).map_err(|e| format!("gagal membuka database: {e}"))
+}
+
 pub fn start(bind: &str) -> Result<(), String> {
+    let result = start_inner(bind);
+    *lock(&LAST_ERROR) = result.as_ref().err().cloned();
+    result
+}
+
+fn start_inner(bind: &str) -> Result<(), String> {
     let addr: SocketAddr = bind
         .parse()
         .map_err(|e| format!("alamat tidak valid: {e}"))?;
@@ -51,9 +75,9 @@ pub fn start(bind: &str) -> Result<(), String> {
                 if !matches!(e.state().await, ServerState::Stopped | ServerState::Error) {
                     return Err(format!("server sedang aktif di {}", e.addr()));
                 }
-                replace_engine(ServerEngine::with_db(addr, db_path()).map_err(|e| e.to_string())?)
+                replace_engine(new_engine(addr)?)
             }
-            None => replace_engine(ServerEngine::with_db(addr, db_path()).map_err(|e| e.to_string())?),
+            None => replace_engine(new_engine(addr)?),
         };
         engine.start().await.map_err(|e| e.to_string())
     })
@@ -68,14 +92,20 @@ pub fn stop() -> Result<(), String> {
     })
 }
 
-/// Status engine dalam bentuk JSON. Jika belum pernah start, state STOPPED.
+/// Status engine dalam bentuk JSON. Jika engine belum terbentuk
+/// (misalnya database gagal dibuka), error terakhir tetap ditampilkan.
 pub fn status_json() -> String {
     match current() {
         Some(e) => {
             let snap = runtime().block_on(e.snapshot());
             serde_json::to_string(&snap).unwrap_or_else(|_| "{}".to_string())
         }
-        None => json!({"state": "STOPPED", "addr": null, "last_error": null}).to_string(),
+        None => json!({
+            "state": "STOPPED",
+            "addr": null,
+            "last_error": lock(&LAST_ERROR).clone()
+        })
+        .to_string(),
     }
 }
 

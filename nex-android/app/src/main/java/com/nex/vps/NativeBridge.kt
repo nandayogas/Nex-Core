@@ -20,6 +20,7 @@ object NativeBridge {
     val isLoaded: Boolean get() = loaded
     val error: String? get() = loadError
 
+    external fun nativeInit(dbPath: String): Boolean
     external fun nativeStart(bind: String): Boolean
     external fun nativeStop(): Boolean
     external fun nativeStatus(): String

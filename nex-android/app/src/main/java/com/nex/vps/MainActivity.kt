@@ -1,6 +1,7 @@
 package com.nex.vps
 
 import android.os.Bundle
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,10 @@ private const val BIND_ADDR = "127.0.0.1:8080"
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Database log harus di folder aplikasi yang pasti bisa ditulis.
+        if (NativeBridge.isLoaded) {
+            NativeBridge.nativeInit(File(filesDir, "nex.db").absolutePath)
+        }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(Modifier.fillMaxSize()) {
