@@ -42,9 +42,14 @@ import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import org.json.JSONObject
 
 data class SiteItem(val name: String, val active: Boolean)
+
+data class AccessItem(val ts: Long, val path: String, val status: Int, val ip: String)
 
 /**
  * Klien HTTP untuk API situs di server NEX VPS. Dipanggil dari thread IO saja.
@@ -116,6 +121,21 @@ object SitesApi {
         postJson("http://$base/api/sites/delete", token, JSONObject().put("name", name))
     }
 
+    /** Log akses situs, terbaru dulu, dari endpoint /api/sites/logs. */
+    fun logs(base: String, token: String, name: String): List<AccessItem> {
+        val c = conn("http://$base/api/sites/logs?name=${FileApi.enc(name)}&limit=100", "GET", token)
+        try {
+            if (c.responseCode !in 200..299) throw errorOf(c)
+            val arr = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("logs")
+            return (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                AccessItem(o.getLong("ts"), o.getString("path"), o.getInt("status"), o.getString("ip"))
+            }
+        } finally {
+            c.disconnect()
+        }
+    }
+
     /** Unggah satu berkas ke folder situs, memakai API file yang sudah ada. */
     fun upload(base: String, token: String, name: String, fileName: String, open: () -> InputStream?) {
         FileApi.upload(base, token, "sites/$name/$fileName", open)
@@ -124,6 +144,9 @@ object SitesApi {
 
 /** Sama dengan aturan di server: huruf, angka, '-' dan '_', maksimal 64 karakter. */
 private fun validSiteName(s: String): Boolean = s.matches(Regex("[A-Za-z0-9_-]{1,64}"))
+
+private fun formatTime(epochSeconds: Long): String =
+    SimpleDateFormat("dd MMM HH:mm:ss", Locale.getDefault()).format(Date(epochSeconds * 1000))
 
 private fun pickedFileName(context: Context, uri: Uri): String {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -146,6 +169,8 @@ fun WebHostingScreen(base: String, onBack: () -> Unit) {
     var newName by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<String?>(null) }
     var uploadTarget by remember { mutableStateOf<String?>(null) }
+    var logTarget by remember { mutableStateOf<String?>(null) }
+    var logItems by remember { mutableStateOf<List<AccessItem>>(emptyList()) }
 
     BackHandler(onBack = onBack)
 
@@ -238,6 +263,45 @@ fun WebHostingScreen(base: String, onBack: () -> Unit) {
                 }) { Text("Hapus") }
             },
             dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Batal") } }
+        )
+    }
+
+    logTarget?.let { name ->
+        AlertDialog(
+            onDismissRequest = { logTarget = null },
+            title = { Text("Log akses: $name") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (logItems.isEmpty()) {
+                        Text("Belum ada akses.", color = NexColors.TextSecondary)
+                    }
+                    logItems.forEach { item ->
+                        Column {
+                            Text(
+                                "${formatTime(item.ts)}  ${item.status}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (item.status in 200..299) NexColors.Online else NexColors.Danger
+                            )
+                            Text(item.path, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                "dari ${item.ip}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NexColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val t = token ?: return@TextButton
+                    call({ SitesApi.logs(base, t, name) }) { logItems = it }
+                }) { Text("Segarkan") }
+            },
+            dismissButton = { TextButton(onClick = { logTarget = null }) { Text("Tutup") } }
         )
     }
 
@@ -353,6 +417,15 @@ fun WebHostingScreen(base: String, onBack: () -> Unit) {
                                 uploadLauncher.launch(arrayOf("*/*"))
                             }
                         ) { Text("Upload") }
+                        TextButton(
+                            enabled = !busy,
+                            onClick = {
+                                val t = token ?: return@TextButton
+                                logTarget = site.name
+                                logItems = emptyList()
+                                call({ SitesApi.logs(base, t, site.name) }) { logItems = it }
+                            }
+                        ) { Text("Log") }
                         TextButton(
                             enabled = !busy,
                             onClick = { pendingDelete = site.name }
