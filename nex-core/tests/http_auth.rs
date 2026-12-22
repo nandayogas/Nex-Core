@@ -122,3 +122,32 @@ async fn wrong_password_is_rejected_over_http() {
 
     engine.stop().await.unwrap();
 }
+
+#[tokio::test]
+async fn dashboard_is_public_and_server_control_needs_login() {
+    let engine = ServerEngine::new(addr(18122));
+    engine.auth().setup("rahasia123").unwrap();
+    let token = engine.auth().login("rahasia123").unwrap();
+
+    // Halaman dashboard bisa dibuka tanpa login, tapi isinya tidak memuat data server.
+    let (code, body) = request(18122, "GET", "/", None, None).await;
+    assert_eq!(code, 200);
+    assert!(body.contains("NEX VPS"), "{body}");
+
+    // Kontrol server butuh token.
+    let (code, _) = request(18122, "POST", "/api/server/start", None, None).await;
+    assert_eq!(code, 401);
+
+    // Dengan token: start lalu stop lewat API.
+    let (code, body) = request(18122, "POST", "/api/server/start", Some(&token), None).await;
+    assert_eq!(code, 200, "{body}");
+    let (code, body) = request(18122, "GET", "/api/status", Some(&token), None).await;
+    assert_eq!(code, 200);
+    assert!(body.contains("RUNNING"), "{body}");
+
+    let (code, body) = request(18122, "POST", "/api/server/stop", Some(&token), None).await;
+    assert_eq!(code, 200, "{body}");
+    let (code, body) = request(18122, "GET", "/api/status", Some(&token), None).await;
+    assert_eq!(code, 200);
+    assert!(body.contains("STOPPED"), "{body}");
+}

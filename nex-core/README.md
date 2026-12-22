@@ -60,3 +60,10 @@ Catatan: kode ini belum pernah dikompilasi di sisi saya. Build Android belum diu
 `/api/status`, `/api/logs`, dan `/api/ws` butuh token. Untuk WebSocket, token dikirim
 lewat query `?token=...`. Sesi berlaku 12 jam. Lima kali password salah berturut-turut
 mengunci login selama 60 detik.
+
+## Dashboard web
+
+- `GET /` : halaman dashboard (login, status, log, tombol Start/Stop). Tanpa data server di halaman ini.
+- `POST /api/server/start` dan `POST /api/server/stop` : kontrol server, butuh token.
+
+Dashboard hanya bisa diakses dari HP itu sendiri (`http://localhost:8080`) sampai akses LAN dibuka di Phase 3 berikutnya.

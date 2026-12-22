@@ -7,7 +7,7 @@ use axum::{
         FromRequestParts, State,
     },
     http::{header::AUTHORIZATION, request::Parts, HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::{Html, IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
@@ -148,6 +148,27 @@ async fn auth_logout(State(engine): State<ServerEngine>, headers: HeaderMap) -> 
     Json(json!({ "ok": true })).into_response()
 }
 
+/// Halaman dashboard. Isinya tidak memuat data server; data diambil lewat API setelah login.
+const DASHBOARD_HTML: &str = include_str!("../../web/index.html");
+
+async fn dashboard() -> Html<&'static str> {
+    Html(DASHBOARD_HTML)
+}
+
+async fn server_start(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    match engine.start().await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => error_response(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+async fn server_stop(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    match engine.stop().await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => error_response(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
 /// Status diambil langsung dari engine, bukan nilai tiruan.
 async fn status(_auth: Authed, State(engine): State<ServerEngine>) -> Json<StatusView> {
     Json(engine.snapshot().await)
@@ -200,6 +221,7 @@ async fn ws_session(mut socket: WebSocket, engine: ServerEngine) {
 
 pub fn router(engine: ServerEngine) -> Router {
     Router::new()
+        .route("/", get(dashboard))
         .route("/api/health", get(health))
         .route("/api/auth/state", get(auth_state))
         .route("/api/auth/setup", post(auth_setup))
@@ -207,6 +229,8 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/auth/logout", post(auth_logout))
         .route("/api/status", get(status))
         .route("/api/logs", get(logs))
+        .route("/api/server/start", post(server_start))
+        .route("/api/server/stop", post(server_stop))
         .route("/api/ws", get(ws_handler))
         .with_state(engine)
 }
