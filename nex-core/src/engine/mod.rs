@@ -14,6 +14,7 @@ use crate::{
     error::CoreError,
     http,
     logs::{LogBuffer, LogEntry},
+    storage::Storage,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -46,6 +47,7 @@ pub struct ServerEngine {
     addr: SocketAddr,
     logs: Arc<LogBuffer>,
     auth: Arc<AuthStore>,
+    storage: Arc<Storage>,
     shutdown_tx: broadcast::Sender<()>,
 }
 
@@ -54,10 +56,12 @@ const LOG_CAPACITY: usize = 500;
 impl ServerEngine {
     /// Engine dengan log hanya di memori.
     pub fn new(addr: SocketAddr) -> Self {
+        let root = std::env::temp_dir().join("nex-storage-default");
         Self::with_logs(
             addr,
             LogBuffer::new(LOG_CAPACITY),
             AuthStore::in_memory().expect("gagal membuat auth in-memory"),
+            Storage::new(root).expect("gagal membuat folder penyimpanan"),
         )
     }
 
@@ -67,14 +71,22 @@ impl ServerEngine {
         let path = db_path.as_ref();
         let store = Arc::new(LogStore::open(path)?);
         let auth = AuthStore::open(path)?;
+        let root = path.parent().unwrap_or(Path::new(".")).join("storage");
         Ok(Self::with_logs(
             addr,
             LogBuffer::with_store(LOG_CAPACITY, store),
             auth,
+            Storage::new(root)?,
         ))
     }
 
-    fn with_logs(addr: SocketAddr, logs: LogBuffer, auth: AuthStore) -> Self {
+    /// Mengatur folder root penyimpanan file. Dipanggil sebelum engine dipakai.
+    pub fn with_storage_root(mut self, root: impl AsRef<Path>) -> Result<Self, CoreError> {
+        self.storage = Arc::new(Storage::new(root)?);
+        Ok(self)
+    }
+
+    fn with_logs(addr: SocketAddr, logs: LogBuffer, auth: AuthStore, storage: Storage) -> Self {
         Self {
             inner: Arc::new(RwLock::new(Inner {
                 state: ServerState::Stopped,
@@ -85,6 +97,7 @@ impl ServerEngine {
             addr,
             logs: Arc::new(logs),
             auth: Arc::new(auth),
+            storage: Arc::new(storage),
             shutdown_tx: broadcast::channel(4).0,
         }
     }
@@ -108,6 +121,11 @@ impl ServerEngine {
             addr: self.addr.to_string(),
             last_error: g.last_error.clone(),
         }
+    }
+
+    /// Penyimpanan file pribadi.
+    pub fn storage(&self) -> &Storage {
+        &self.storage
     }
 
     /// Penyimpanan autentikasi admin dan sesi.

@@ -72,3 +72,17 @@ pub extern "system" fn Java_com_nex_vps_NativeBridge_nativeInit<'local>(
     bridge::init(&path);
     JNI_TRUE
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_nex_vps_NativeBridge_nativeInitStorage<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    root: JString<'local>,
+) -> jboolean {
+    let path: String = match env.get_string(&root) {
+        Ok(s) => s.into(),
+        Err(_) => return JNI_FALSE,
+    };
+    bridge::init_storage(&path);
+    JNI_TRUE
+}

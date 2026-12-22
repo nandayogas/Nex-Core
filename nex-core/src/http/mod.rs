@@ -4,7 +4,7 @@ use axum::{
     async_trait,
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        FromRequestParts, State,
+        FromRequestParts, Query, State,
     },
     http::{header::AUTHORIZATION, request::Parts, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Response},
@@ -19,6 +19,7 @@ use crate::{
     auth::{AuthError, SESSION_TTL_SECS},
     engine::{ServerEngine, StatusView},
     logs::LogEntry,
+    storage::StorageError,
 };
 
 #[derive(Serialize)]
@@ -205,6 +206,43 @@ async fn ws_session(mut socket: WebSocket, engine: ServerEngine) {
     }
 }
 
+#[derive(Deserialize)]
+struct ListQuery {
+    #[serde(default)]
+    path: String,
+}
+
+fn storage_error(e: StorageError) -> Response {
+    match e {
+        StorageError::InvalidPath => error_response(StatusCode::BAD_REQUEST, "path tidak valid"),
+        StorageError::NotFound => error_response(StatusCode::NOT_FOUND, "folder tidak ditemukan"),
+        StorageError::NotDirectory => error_response(StatusCode::BAD_REQUEST, "bukan folder"),
+        StorageError::Io(msg) => {
+            error!(error = %msg, "kesalahan penyimpanan");
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan penyimpanan")
+        }
+    }
+}
+
+/// Isi satu folder di penyimpanan NEX VPS. `?path=foto/2026` (kosong = root).
+async fn files_list(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<ListQuery>,
+) -> Response {
+    match engine.storage().list(&q.path) {
+        Ok(items) => Json(json!({ "path": q.path, "items": items })).into_response(),
+        Err(e) => storage_error(e),
+    }
+}
+
+async fn storage_usage(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    match engine.storage().usage_bytes() {
+        Ok(used) => Json(json!({ "used_bytes": used })).into_response(),
+        Err(e) => storage_error(e),
+    }
+}
+
 pub fn router(engine: ServerEngine) -> Router {
     Router::new()
         .route("/", get(dashboard))
@@ -215,6 +253,8 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/auth/logout", post(auth_logout))
         .route("/api/status", get(status))
         .route("/api/logs", get(logs))
+        .route("/api/files", get(files_list))
+        .route("/api/storage", get(storage_usage))
         .route("/api/ws", get(ws_handler))
         .with_state(engine)
 }

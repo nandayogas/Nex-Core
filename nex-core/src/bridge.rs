@@ -15,6 +15,7 @@ use crate::engine::{ServerEngine, ServerState};
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static ENGINE: Mutex<Option<ServerEngine>> = Mutex::new(None);
 static DB_PATH: Mutex<Option<String>> = Mutex::new(None);
+static STORAGE_ROOT: Mutex<Option<String>> = Mutex::new(None);
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -37,6 +38,11 @@ pub fn init(db_path: &str) {
     *lock(&DB_PATH) = Some(db_path.to_string());
 }
 
+/// Dipanggil dari Android dengan folder penyimpanan file NEX VPS.
+pub fn init_storage(root: &str) {
+    *lock(&STORAGE_ROOT) = Some(root.to_string());
+}
+
 fn db_path() -> String {
     lock(&DB_PATH)
         .clone()
@@ -54,7 +60,14 @@ fn replace_engine(engine: ServerEngine) -> ServerEngine {
 }
 
 fn new_engine(addr: SocketAddr) -> Result<ServerEngine, String> {
-    ServerEngine::with_db(addr, db_path()).map_err(|e| format!("gagal membuka database: {e}"))
+    let engine =
+        ServerEngine::with_db(addr, db_path()).map_err(|e| format!("gagal membuka database: {e}"))?;
+    match lock(&STORAGE_ROOT).clone() {
+        Some(root) => engine
+            .with_storage_root(root)
+            .map_err(|e| format!("gagal menyiapkan penyimpanan: {e}")),
+        None => Ok(engine),
+    }
 }
 
 pub fn start(bind: &str) -> Result<(), String> {

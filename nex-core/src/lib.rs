@@ -6,3 +6,4 @@ pub mod error;
 pub mod http;
 pub mod jni_bridge;
 pub mod logs;
+pub mod storage;
