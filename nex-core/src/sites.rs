@@ -58,6 +58,25 @@ pub struct AccessEntry {
     pub ip: String,
 }
 
+const HOST_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS site_host (
+     hostname TEXT PRIMARY KEY,
+     site TEXT NOT NULL UNIQUE
+ );";
+
+/// Hostname huruf kecil, angka, `-`, dan `.`. IP dan `localhost` ditolak agar
+/// dashboard tidak bisa tertutup oleh situs.
+pub fn valid_hostname(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && host != "localhost"
+        && host.chars().any(|c| c.is_ascii_lowercase())
+        && !host.starts_with(['.', '-'])
+        && !host.ends_with(['.', '-'])
+        && host
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
+}
+
 pub struct SiteStore {
     conn: Mutex<Connection>,
 }
@@ -76,6 +95,7 @@ impl SiteStore {
     }
 
     fn from_connection(conn: Connection) -> rusqlite::Result<Self> {
+        conn.execute_batch(HOST_SCHEMA)?;
         conn.busy_timeout(Duration::from_secs(5))?;
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS sites (
@@ -127,11 +147,57 @@ impl SiteStore {
         }
     }
 
+    /// Mengatur hostname sebuah situs. String kosong menghapus hostname.
+    pub fn set_host(&self, name: &str, host: &str) -> Result<(), SiteError> {
+        let host = host.trim().to_ascii_lowercase();
+        if !host.is_empty() && !valid_hostname(&host) {
+            return Err(SiteError::InvalidName);
+        }
+        let conn = self.conn();
+        let found: Option<i64> = conn
+            .query_row("SELECT 1 FROM sites WHERE name = ?1", params![name], |r| r.get(0))
+            .optional()
+            .map_err(internal)?;
+        if found.is_none() {
+            return Err(SiteError::NotFound);
+        }
+        if !host.is_empty() {
+            let owner: Option<String> = conn
+                .query_row("SELECT site FROM site_host WHERE hostname = ?1", params![host], |r| r.get(0))
+                .optional()
+                .map_err(internal)?;
+            if owner.is_some_and(|o| o != name) {
+                return Err(SiteError::Exists);
+            }
+        }
+        conn.execute("DELETE FROM site_host WHERE site = ?1", params![name])
+            .map_err(internal)?;
+        if !host.is_empty() {
+            conn.execute(
+                "INSERT INTO site_host (hostname, site) VALUES (?1, ?2)",
+                params![host, name],
+            )
+            .map_err(internal)?;
+        }
+        Ok(())
+    }
+
+    /// Nama situs pemilik hostname, jika ada.
+    pub fn site_for_host(&self, host: &str) -> Result<Option<String>, SiteError> {
+        self.conn()
+            .query_row("SELECT site FROM site_host WHERE hostname = ?1", params![host], |r| r.get(0))
+            .optional()
+            .map_err(internal)
+    }
+
     /// Menghapus situs dari registry saja. Folder dan file situs tetap ada.
     pub fn delete(&self, name: &str) -> Result<(), SiteError> {
         let changed = self
             .conn()
             .execute("DELETE FROM sites WHERE name = ?1", params![name])
+            .map_err(internal)?;
+        self.conn()
+            .execute("DELETE FROM site_host WHERE site = ?1", params![name])
             .map_err(internal)?;
         if changed == 0 {
             Err(SiteError::NotFound)

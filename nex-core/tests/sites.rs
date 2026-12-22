@@ -36,3 +36,20 @@ fn mime_types_for_common_files() {
     assert_eq!(mime_for(Path::new("app.JS")), "text/javascript; charset=utf-8");
     assert_eq!(mime_for(Path::new("x.unknown")), "application/octet-stream");
 }
+
+#[test]
+fn hostname_is_unique_validated_and_removed_with_site() {
+    let s = SiteStore::in_memory().unwrap();
+    s.create("blog").unwrap();
+    s.create("toko").unwrap();
+
+    assert_eq!(s.set_host("blog", "Blog.Lan"), Ok(()));
+    assert_eq!(s.site_for_host("blog.lan"), Ok(Some("blog".to_string())));
+    assert_eq!(s.set_host("toko", "blog.lan"), Err(SiteError::Exists));
+    assert_eq!(s.set_host("toko", "192.168.1.5"), Err(SiteError::InvalidName));
+    assert_eq!(s.set_host("toko", "localhost"), Err(SiteError::InvalidName));
+    assert_eq!(s.set_host("tidak-ada", "x.lan"), Err(SiteError::NotFound));
+
+    s.delete("blog").unwrap();
+    assert_eq!(s.site_for_host("blog.lan"), Ok(None));
+}

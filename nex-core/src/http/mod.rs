@@ -638,6 +638,53 @@ async fn sites_create(
     (StatusCode::CREATED, Json(json!({ "name": body.name }))).into_response()
 }
 
+#[derive(Deserialize)]
+struct SiteHost {
+    name: String,
+    hostname: String,
+}
+
+async fn sites_host(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<SiteHost>,
+) -> Response {
+    match engine.sites().set_host(&body.name, &body.hostname) {
+        Ok(()) => Json(json!({ "name": body.name, "hostname": body.hostname })).into_response(),
+        Err(e) => site_error(e),
+    }
+}
+
+/// Menyajikan situs di `/` jika header `Host` cocok dengan hostname situs.
+/// Path `/api/` dan `/sites/` tidak terpengaruh.
+async fn host_router(State(engine): State<ServerEngine>, req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    let host = req
+        .headers()
+        .get(axum::http::header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(|h| h.split(':').next().unwrap_or("").to_ascii_lowercase())
+        .unwrap_or_default();
+    if host.is_empty() || path.starts_with("/api/") || path.starts_with("/sites/") {
+        return next.run(req).await;
+    }
+    let Ok(Some(site)) = engine.sites().site_for_host(&host) else {
+        return next.run(req).await;
+    };
+    if !engine.services().is_enabled(ServiceId::WebsiteHosting) {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "hosting situs sedang nonaktif");
+    }
+    let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_string());
+    let response = serve_site_file(&engine, &site, path.trim_start_matches('/')).await;
+    let _ = engine.sites().record_access(
+        &site,
+        &path,
+        response.status().as_u16(),
+        &peer.unwrap_or_default(),
+    );
+    response
+}
+
 async fn sites_toggle(
     _auth: Authed,
     State(engine): State<ServerEngine>,
@@ -1079,6 +1126,7 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/sites", get(sites_list).post(sites_create))
         .route("/api/sites/logs", get(sites_logs))
         .route("/api/sites/toggle", post(sites_toggle))
+        .route("/api/sites/host", post(sites_host))
         .route("/api/sites/delete", post(sites_delete))
         .route("/api/services", get(services_list))
         .route("/api/services/toggle", post(services_toggle))
@@ -1095,6 +1143,7 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/docs", get(api_docs))
         .route("/api/tokens", get(tokens_list).post(tokens_create))
         .route("/api/tokens/revoke", post(tokens_revoke))
+        .layer(middleware::from_fn_with_state(engine.clone(), host_router))
         .layer(middleware::from_fn_with_state(engine.clone(), service_gate))
         .layer(middleware::from_fn_with_state(engine.clone(), record_requests))
         .with_state(engine)
