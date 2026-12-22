@@ -1,0 +1,46 @@
+# nex-core v0.5.0
+
+Rust core engine untuk NEX VPS (Phase 1-2), dengan lapisan JNI untuk Android.
+
+## Endpoint HTTP
+
+- `GET /api/health` : status hidup dan versi
+- `GET /api/status` : state engine (STOPPED, STARTING, RUNNING, STOPPING, ERROR), alamat bind, dan error terakhir
+- `GET /api/logs` : log server dari buffer memori (200 entri terbaru)
+
+## Database log (SQLite)
+
+Log disimpan ke SQLite di file yang ditentukan env `NEX_DB` (default `nex.db`).
+Riwayat tetap ada setelah server dimulai ulang, dan dibatasi 10.000 baris terbaru.
+Memakai rusqlite (bundled), bukan SQLx, karena lebih ringan untuk build di HP.
+
+## Menjalankan di desktop / Termux
+
+    cargo run
+
+Default bind `127.0.0.1:8080`. Untuk akses dari LAN:
+
+    NEX_BIND=0.0.0.0:8080 cargo run
+
+## Tes
+
+    CARGO_BUILD_JOBS=1 cargo test
+
+## JNI untuk Android
+
+Fungsi JNI berada di `com.nex.vps.NativeBridge`:
+
+    external fun nativeStart(bind: String): Boolean
+    external fun nativeStop(): Boolean
+    external fun nativeStatus(): String   // JSON
+    external fun nativeLogs(): String     // JSON array
+
+Library dimuat dengan `System.loadLibrary("nex_core")`.
+
+Build untuk Android (butuh Android NDK):
+
+    rustup target add aarch64-linux-android
+    cargo install cargo-ndk
+    cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release
+
+Catatan: kode ini belum pernah dikompilasi di sisi saya. Build Android belum diuji.

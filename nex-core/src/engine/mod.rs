@@ -1,0 +1,190 @@
+use std::{net::SocketAddr, path::Path, sync::Arc};
+
+use serde::Serialize;
+use tokio::{
+    net::TcpListener,
+    sync::{oneshot, RwLock},
+    task::JoinHandle,
+};
+use tracing::{error, info};
+
+use crate::{
+    db::LogStore,
+    error::CoreError,
+    http,
+    logs::{LogBuffer, LogEntry},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum ServerState {
+    Stopped,
+    Starting,
+    Running,
+    Stopping,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatusView {
+    pub state: ServerState,
+    pub addr: String,
+    pub last_error: Option<String>,
+}
+
+struct Inner {
+    state: ServerState,
+    shutdown: Option<oneshot::Sender<()>>,
+    task: Option<JoinHandle<()>>,
+    last_error: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct ServerEngine {
+    inner: Arc<RwLock<Inner>>,
+    addr: SocketAddr,
+    logs: Arc<LogBuffer>,
+}
+
+const LOG_CAPACITY: usize = 500;
+
+impl ServerEngine {
+    /// Engine dengan log hanya di memori.
+    pub fn new(addr: SocketAddr) -> Self {
+        Self::with_logs(addr, LogBuffer::new(LOG_CAPACITY))
+    }
+
+    /// Engine dengan log disimpan ke SQLite di `db_path`.
+    /// Riwayat log dari run sebelumnya langsung dimuat.
+    pub fn with_db(addr: SocketAddr, db_path: impl AsRef<Path>) -> Result<Self, CoreError> {
+        let store = Arc::new(LogStore::open(db_path)?);
+        Ok(Self::with_logs(
+            addr,
+            LogBuffer::with_store(LOG_CAPACITY, store),
+        ))
+    }
+
+    fn with_logs(addr: SocketAddr, logs: LogBuffer) -> Self {
+        Self {
+            inner: Arc::new(RwLock::new(Inner {
+                state: ServerState::Stopped,
+                shutdown: None,
+                task: None,
+                last_error: None,
+            })),
+            addr,
+            logs: Arc::new(logs),
+        }
+    }
+
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    pub async fn state(&self) -> ServerState {
+        self.inner.read().await.state
+    }
+
+    pub async fn last_error(&self) -> Option<String> {
+        self.inner.read().await.last_error.clone()
+    }
+
+    pub async fn snapshot(&self) -> StatusView {
+        let g = self.inner.read().await;
+        StatusView {
+            state: g.state,
+            addr: self.addr.to_string(),
+            last_error: g.last_error.clone(),
+        }
+    }
+
+    /// Log terbaru dari engine (maksimal 200 entri).
+    pub fn logs(&self) -> Vec<LogEntry> {
+        self.logs.recent(200)
+    }
+
+    pub async fn start(&self) -> Result<(), CoreError> {
+        let mut g = self.inner.write().await;
+        if !matches!(g.state, ServerState::Stopped | ServerState::Error) {
+            return Err(CoreError::InvalidState(g.state));
+        }
+        g.state = ServerState::Starting;
+        g.last_error = None;
+
+        // Bind dulu: jika gagal, state langsung ERROR, bukan RUNNING palsu.
+        let listener = match TcpListener::bind(self.addr).await {
+            Ok(l) => l,
+            Err(e) => {
+                error!(addr = %self.addr, error = %e, "gagal bind listener");
+                self.logs.push("ERROR", format!("gagal bind {}: {}", self.addr, e));
+                g.state = ServerState::Error;
+                g.last_error = Some(e.to_string());
+                return Err(CoreError::Io(e));
+            }
+        };
+
+        let (tx, rx) = oneshot::channel::<()>();
+        let inner = self.inner.clone();
+        let logs = self.logs.clone();
+        let app = http::router(self.clone());
+
+        let task = tokio::spawn(async move {
+            let result = axum::serve(listener, app)
+                .with_graceful_shutdown(async {
+                    let _ = rx.await;
+                })
+                .await;
+
+            let mut g = inner.write().await;
+            g.shutdown = None;
+            g.task = None;
+            match result {
+                Ok(()) => {
+                    info!("server berhenti dengan tertib");
+                    logs.push("INFO", "server STOPPED");
+                    g.state = ServerState::Stopped;
+                }
+                Err(e) => {
+                    error!(error = %e, "server berhenti karena error");
+                    logs.push("ERROR", format!("server berhenti karena error: {e}"));
+                    g.state = ServerState::Error;
+                    g.last_error = Some(e.to_string());
+                }
+            }
+        });
+
+        g.shutdown = Some(tx);
+        g.task = Some(task);
+        g.state = ServerState::Running;
+        self.logs.push("INFO", format!("server RUNNING di {}", self.addr));
+        info!(addr = %self.addr, "server RUNNING");
+        Ok(())
+    }
+
+    pub async fn stop(&self) -> Result<(), CoreError> {
+        let mut g = self.inner.write().await;
+        if g.state != ServerState::Running {
+            return Err(CoreError::InvalidState(g.state));
+        }
+        g.state = ServerState::Stopping;
+        self.logs.push("INFO", "server STOPPING");
+
+        if let Some(tx) = g.shutdown.take() {
+            let _ = tx.send(());
+        }
+        let task = g.task.take();
+        drop(g); // lepas lock sebelum menunggu, agar task bisa mengambil lock
+
+        if let Some(task) = task {
+            let _ = task.await;
+        }
+        Ok(())
+    }
+
+    pub async fn restart(&self) -> Result<(), CoreError> {
+        if self.state().await == ServerState::Running {
+            self.stop().await?;
+        }
+        self.start().await
+    }
+}

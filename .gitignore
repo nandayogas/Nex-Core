@@ -1,0 +1,8 @@
+target/
+nex.db
+nex.db-*
+nex-android/app/build/
+nex-android/.gradle/
+nex-android/.idea/
+nex-android/local.properties
+nex-android/app/src/main/jniLibs/arm64-v8a/*.so
