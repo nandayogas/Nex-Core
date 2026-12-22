@@ -111,6 +111,7 @@ fun ServerScreen() {
     var showFiles by remember { mutableStateOf(false) }
     var showSites by remember { mutableStateOf(false) }
     var showApps by remember { mutableStateOf(false) }
+    var showDev by remember { mutableStateOf(false) }
 
     fun refresh() {
         if (!NativeBridge.isLoaded) {
@@ -194,6 +195,11 @@ fun ServerScreen() {
         return
     }
 
+    if (showDev) {
+        DevToolsScreen(base = addr, onBack = { showDev = false })
+        return
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -227,6 +233,10 @@ fun ServerScreen() {
 
         Button(onClick = { showApps = true }) {
             Text("App Manager")
+        }
+
+        Button(onClick = { showDev = true }) {
+            Text("Developer Tools")
         }
 
         Row(
