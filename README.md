@@ -1,34 +1,67 @@
 # NEX VPS
 
-Server pribadi di HP Android, tanpa root.
+Server pribadi di HP Android, tanpa root. Aplikasi menjalankan server HTTP sendiri, sehingga file dan situs bisa diakses dari browser di jaringan Wi-Fi yang sama.
 
-- `nex-core/`: engine Rust (server, API, SQLite, JNI)
-- `nex-android/`: aplikasi Android (Compose)
+- `nex-core/`: engine Rust (server HTTP, API, log SQLite, JNI).
+- `nex-android/`: aplikasi Android (Kotlin + Jetpack Compose).
 
-APK debug dibuild GitHub Actions dan diunduh dari bagian Artifacts.
+Build APK debug dilakukan GitHub Actions setiap push ke `main`. Hasilnya ada di tab Actions, artifact `nex-vps-debug-apk`.
 
-## Sudah selesai
+## Status per fase
 
-- Phase 1, fondasi: project Android, engine Rust, JNI, deteksi perangkat.
-- Phase 2, server: Start/Stop/Restart, health check, WebSocket, log.
-- Phase 3, dashboard web versi dasar: login admin, status, log, akses LAN.
-- Phase 4, sebagian: upload, unduh, buat folder, ganti nama, hapus, pindah, salin file, cari, urutkan, progress upload.
-- Phase 5, sebagian besar: hosting situs statis, aktif/nonaktif, log akses, pengaturan port.
-- Lainnya: App Manager (nyala/mati layanan) dan penguji REST API.
-- Keamanan: password di-hash, kunci login, setup admin hanya dari HP server, situs di-sandbox.
+Sesuai PRD, fase dikerjakan berurutan. Status di bawah sesuai isi kode saat ini.
 
-## Belum selesai
+**Sudah ada**
 
-- Phase 4: salin folder, filter jenis file, preview, sharing.
-- Phase 5: pengaturan hostname.
-- Phase 6: kelola endpoint dan database, tool WebSocket, API token, request log, dokumentasi API.
-- Phase 7: HTTPS, remote access, device authorization, monitoring koneksi, kelola sesi.
-- Phase 8: perilaku adaptif (RAM, CPU, suhu, baterai).
-- Phase 9: APK release, uji performa dan keamanan, panduan instalasi dan backup.
-- Dashboard aplikasi: CPU, uptime, koneksi aktif, dan network belum ada datanya.
+- Fase 1, fondasi: project Android, engine Rust, JNI, deteksi perangkat (RAM, storage, baterai, suhu).
+- Fase 2, server: Start, Stop, Restart; health check; WebSocket (snapshot tiap 2 detik); log tersimpan di SQLite.
+- Fase 3, dashboard: login admin, status server, log, dan akses LAN lewat switch di aplikasi.
+- Fase 4, sebagian: upload (dengan progress), unduh, buat folder, ganti nama, hapus, salin. Di Android, daftar file bisa diurutkan berdasarkan nama atau ukuran.
+- Fase 5, sebagian: hosting situs statis di `/sites/`, aktifkan dan nonaktifkan situs, hapus situs, log akses situs.
+- App Manager: lihat dan nyalakan atau matikan layanan.
+- Developer Tools (Android): tab untuk menguji endpoint.
+- Network Center (Android): IP Wi-Fi perangkat, traffic hari ini, switch akses LAN, dan port server.
+- Dashboard (Android): RAM, storage, jumlah core, dan kecepatan jaringan perangkat (dari TrafficStats).
+
+**Keamanan yang sudah ada**
+
+- Password admin disimpan sebagai hash argon2, tidak pernah plaintext.
+- Lima kali salah password berturut-turut dari satu IP mengunci login dari IP itu selama 60 detik.
+- Sesi berlaku 12 jam dan bisa dicabut lewat logout.
+- Setup admin hanya bisa dilakukan dari perangkat server (loopback atau IP bind).
+- Situs yang di-host berjalan di sandbox, jadi tidak bisa memakai `localStorage` atau cookie milik server.
+
+**Belum ada**
+
+- Security Center di Android. Layarnya belum dibuat.
+- Settings: profil admin, backup dan restore, pengaturan tampilan. Belum ada.
+- Dashboard: CPU persen, uptime, dan koneksi aktif belum punya sumber data. Engine belum menyediakannya.
+- Network Center: daftar perangkat yang terhubung. Belum ada sumber datanya.
+- Fase 4: pencarian file, filter jenis file, preview, sharing, dan pindah file sebagai operasi terpisah.
+- Fase 5: pengaturan port dan hostname per situs.
+- Fase 6: kelola endpoint dan database, tool WebSocket, API token, log request, dokumentasi API.
+- Fase 7: HTTPS, remote access, otorisasi perangkat, monitoring koneksi, kelola sesi.
+- Fase 8: perilaku adaptif (RAM, CPU, suhu, baterai).
+- Fase 9: APK release, uji performa dan keamanan, panduan instalasi, dan backup.
 
 ## Catatan
 
-- Build hanya ARM64, Android 8 ke atas.
-- LAN masih HTTP (belum terenkripsi). Pakai di Wi-Fi rumah saja.
-- Situs yang di-host tidak bisa memakai `localStorage` atau cookie.
+- Build hanya untuk ARM64. Minimal Android 8.0 (API 26).
+- Akses LAN masih HTTP dan belum terenkripsi. Pakai hanya di Wi-Fi rumah.
+- Nomor versi ada di `nex-core/Cargo.toml` dan `nex-android/app/build.gradle.kts`. Keduanya belum disamakan.
+- Folder `src/` di root repo bukan bagian dari build. Ini salinan lama dan belum dihapus. Hapus hanya setelah dikonfirmasi.
+
+## Struktur
+
+- `nex-core/src/`: `auth`, `engine`, `http`, `storage`, `sites`, `services`, `logs`, `db`, `jni_bridge`.
+- `nex-core/tests/`: tes Rust untuk auth, storage, upload, situs, layanan, dan WebSocket.
+- `nex-android/app/src/main/java/com/nex/vps/`: layar (Dashboard, Cloud, Tools, Network, Settings, File Manager, App Manager, Web Hosting, Developer Tools) dan komponen pendukung.
+
+## Build dan tes
+
+Tes engine Rust:
+
+    cd nex-core
+    CARGO_BUILD_JOBS=1 cargo test
+
+Build APK dilakukan otomatis oleh `.github/workflows/build.yml`.
