@@ -9,6 +9,7 @@ use tokio::{
 use tracing::{error, info};
 
 use crate::{
+    auth::AuthStore,
     db::LogStore,
     error::CoreError,
     http,
@@ -44,6 +45,7 @@ pub struct ServerEngine {
     inner: Arc<RwLock<Inner>>,
     addr: SocketAddr,
     logs: Arc<LogBuffer>,
+    auth: Arc<AuthStore>,
     shutdown_tx: broadcast::Sender<()>,
 }
 
@@ -52,20 +54,27 @@ const LOG_CAPACITY: usize = 500;
 impl ServerEngine {
     /// Engine dengan log hanya di memori.
     pub fn new(addr: SocketAddr) -> Self {
-        Self::with_logs(addr, LogBuffer::new(LOG_CAPACITY))
+        Self::with_logs(
+            addr,
+            LogBuffer::new(LOG_CAPACITY),
+            AuthStore::in_memory().expect("gagal membuat auth in-memory"),
+        )
     }
 
     /// Engine dengan log disimpan ke SQLite di `db_path`.
     /// Riwayat log dari run sebelumnya langsung dimuat.
     pub fn with_db(addr: SocketAddr, db_path: impl AsRef<Path>) -> Result<Self, CoreError> {
-        let store = Arc::new(LogStore::open(db_path)?);
+        let path = db_path.as_ref();
+        let store = Arc::new(LogStore::open(path)?);
+        let auth = AuthStore::open(path)?;
         Ok(Self::with_logs(
             addr,
             LogBuffer::with_store(LOG_CAPACITY, store),
+            auth,
         ))
     }
 
-    fn with_logs(addr: SocketAddr, logs: LogBuffer) -> Self {
+    fn with_logs(addr: SocketAddr, logs: LogBuffer, auth: AuthStore) -> Self {
         Self {
             inner: Arc::new(RwLock::new(Inner {
                 state: ServerState::Stopped,
@@ -75,6 +84,7 @@ impl ServerEngine {
             })),
             addr,
             logs: Arc::new(logs),
+            auth: Arc::new(auth),
             shutdown_tx: broadcast::channel(4).0,
         }
     }
@@ -98,6 +108,11 @@ impl ServerEngine {
             addr: self.addr.to_string(),
             last_error: g.last_error.clone(),
         }
+    }
+
+    /// Penyimpanan autentikasi admin dan sesi.
+    pub fn auth(&self) -> &AuthStore {
+        &self.auth
     }
 
     /// Log terbaru dari engine (maksimal 200 entri).

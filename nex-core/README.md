@@ -49,3 +49,14 @@ Catatan: kode ini belum pernah dikompilasi di sisi saya. Build Android belum diu
 
 - `GET /api/ws` (upgrade WebSocket): setiap 2 detik server mengirim JSON
   `{"type":"snapshot","status":{...},"logs":[...]}`. Saat server berhenti, koneksi ditutup.
+
+## Autentikasi admin
+
+- `GET  /api/auth/state`  : apakah password admin sudah dibuat (publik)
+- `POST /api/auth/setup`  : buat password admin pertama, minimal 8 karakter `{"password":"..."}`
+- `POST /api/auth/login`  : login, mengembalikan `{"token":"...","expires_in":43200}`
+- `POST /api/auth/logout` : cabut sesi dengan header `Authorization: Bearer <token>`
+
+`/api/status`, `/api/logs`, dan `/api/ws` butuh token. Untuk WebSocket, token dikirim
+lewat query `?token=...`. Sesi berlaku 12 jam. Lima kali password salah berturut-turut
+mengunci login selama 60 detik.
