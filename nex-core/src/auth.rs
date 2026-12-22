@@ -5,6 +5,7 @@
 //! - Setelah 5 percobaan password salah, login dikunci sementara selama 60 detik.
 
 use std::{
+    collections::HashMap,
     path::Path,
     sync::{Mutex, MutexGuard},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -41,9 +42,14 @@ struct Failures {
     locked_until_ms: i64,
 }
 
+/// Batas jumlah klien yang dilacak. Saat penuh, catatan dibersihkan agar memori tetap kecil.
+const MAX_TRACKED_CLIENTS: usize = 4096;
+
 pub struct AuthStore {
     conn: Mutex<Connection>,
-    failures: Mutex<Failures>,
+    /// Percobaan gagal per klien (kunci: IP peer). Satu klien yang terkunci
+    /// tidak mengunci klien lain.
+    failures: Mutex<HashMap<String, Failures>>,
 }
 
 fn now_ms() -> i64 {
@@ -94,10 +100,7 @@ impl AuthStore {
         )?;
         Ok(Self {
             conn: Mutex::new(conn),
-            failures: Mutex::new(Failures {
-                count: 0,
-                locked_until_ms: 0,
-            }),
+            failures: Mutex::new(HashMap::new()),
         })
     }
 
@@ -105,7 +108,7 @@ impl AuthStore {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn failures(&self) -> MutexGuard<'_, Failures> {
+    fn failures(&self) -> MutexGuard<'_, HashMap<String, Failures>> {
         self.failures.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -142,16 +145,26 @@ impl AuthStore {
         }
     }
 
-    /// Login. Mengembalikan token sesi baru jika password benar.
+    /// Login dari klien lokal tanpa identitas peer (dipakai tes dan pemanggilan internal).
     pub fn login(&self, password: &str) -> Result<String, AuthError> {
+        self.login_from(password, "local")
+    }
+
+    /// Login dengan batas percobaan per klien. `client` biasanya IP peer.
+    /// Mengembalikan token sesi baru jika password benar.
+    pub fn login_from(&self, password: &str, client: &str) -> Result<String, AuthError> {
         let now = now_ms();
         {
-            let f = self.failures();
-            if now < f.locked_until_ms {
-                let secs = ((f.locked_until_ms - now) as u64).div_ceil(1000);
-                return Err(AuthError::Locked {
-                    retry_after_secs: secs,
-                });
+            let mut map = self.failures();
+            // Buang catatan yang sudah tidak punya arti: tanpa gagal dan tidak sedang terkunci.
+            map.retain(|_, f| f.count > 0 || now < f.locked_until_ms);
+            if let Some(f) = map.get(client) {
+                if now < f.locked_until_ms {
+                    let secs = ((f.locked_until_ms - now) as u64).div_ceil(1000);
+                    return Err(AuthError::Locked {
+                        retry_after_secs: secs,
+                    });
+                }
             }
         }
 
@@ -168,8 +181,15 @@ impl AuthStore {
             .is_ok();
 
         {
-            let mut f = self.failures();
+            let mut map = self.failures();
             if !ok {
+                if map.len() >= MAX_TRACKED_CLIENTS && !map.contains_key(client) {
+                    map.clear();
+                }
+                let f = map.entry(client.to_string()).or_insert(Failures {
+                    count: 0,
+                    locked_until_ms: 0,
+                });
                 f.count += 1;
                 if f.count >= MAX_FAILURES {
                     f.count = 0;
@@ -177,7 +197,7 @@ impl AuthStore {
                 }
                 return Err(AuthError::WrongPassword);
             }
-            f.count = 0;
+            map.remove(client);
         }
 
         let token = random_token();

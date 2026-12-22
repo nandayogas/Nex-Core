@@ -169,7 +169,10 @@ impl ServerEngine {
         let app = http::router(self.clone());
 
         let task = tokio::spawn(async move {
-            let result = axum::serve(listener, app)
+            let result = axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
                 .with_graceful_shutdown(async {
                     let _ = rx.await;
                 })

@@ -64,7 +64,7 @@ Catatan: kode ini belum pernah dikompilasi di sisi saya. Build Android belum diu
 
 `/api/status`, `/api/logs`, dan `/api/ws` butuh token. Untuk WebSocket, token dikirim
 lewat query `?token=...`. Sesi berlaku 12 jam. Lima kali password salah berturut-turut
-mengunci login selama 60 detik.
+dari satu IP mengunci login dari IP itu selama 60 detik. IP lain tidak ikut terkunci.
 
 ## Dashboard web
 

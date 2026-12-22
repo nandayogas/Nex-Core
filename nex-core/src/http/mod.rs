@@ -1,11 +1,11 @@
-use std::time::Duration;
+use std::{net::SocketAddr, time::Duration};
 
 use axum::{
     async_trait,
     body::Body,
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        FromRequestParts, Query, State,
+        ConnectInfo, FromRequestParts, Query, State,
     },
     http::{
         header::{AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE},
@@ -156,10 +156,12 @@ async fn auth_setup(
 }
 
 async fn auth_login(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     State(engine): State<ServerEngine>,
     Json(body): Json<Credentials>,
 ) -> Response {
-    match engine.auth().login(&body.password) {
+    // Batas percobaan dihitung per IP peer, bukan global.
+    match engine.auth().login_from(&body.password, &peer.ip().to_string()) {
         Ok(token) => Json(json!({
             "token": token,
             "expires_in": SESSION_TTL_SECS
