@@ -9,7 +9,7 @@ use std::{
 
 use serde::Serialize;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FileEntry {
     pub name: String,
     pub kind: &'static str,
