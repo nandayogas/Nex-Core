@@ -182,6 +182,12 @@ impl AuthStore {
 
         let token = random_token();
         let conn = self.conn();
+        // Bersihkan sesi yang sudah dicabut atau kedaluwarsa, supaya tabel tidak terus membesar.
+        conn.execute(
+            "DELETE FROM sessions WHERE revoked = 1 OR expires_ms <= ?1",
+            params![now],
+        )
+        .map_err(internal)?;
         conn.execute(
             "INSERT INTO sessions (token_hash, expires_ms, revoked) VALUES (?1, ?2, 0)",
             params![sha256_hex(&token), now + SESSION_TTL_MS],

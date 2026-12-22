@@ -245,6 +245,12 @@ impl Storage {
     /// Path absolut sebuah file untuk diunduh. Folder dan path yang tidak ada ditolak.
     pub fn file_path(&self, rel: &str) -> Result<PathBuf, StorageError> {
         let path = self.resolve(rel)?;
+        // File sementara upload tidak boleh diunduh, walau path-nya diketahui.
+        if let Some(name) = path.file_name() {
+            if name.to_string_lossy().ends_with(PART_SUFFIX) {
+                return Err(StorageError::NotFound);
+            }
+        }
         if !path.exists() {
             return Err(StorageError::NotFound);
         }

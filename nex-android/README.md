@@ -25,6 +25,7 @@ Atau build APK lewat menu Build > Build APK.
 - Lokasi database log belum bisa diatur dari Android. Saat ini engine memakai
   `nex.db` di folder kerja proses, yang kemungkinan tidak bisa ditulis di aplikasi Android.
   Ini akan diperbaiki dengan fungsi `nativeInit(dbPath)` di versi Rust berikutnya.
-- Server belum berjalan sebagai Foreground Service. Saat aplikasi ditutup,
-  server ikut berhenti. Ini akan ditambahkan setelah pemanggilan JNI berhasil diuji.
+- Server berjalan di Foreground Service (`ServerService`) dengan notifikasi persisten,
+  sehingga tetap hidup saat aplikasi ditutup. Service tidak dijalankan ulang otomatis
+  jika proses dihentikan sistem (`START_NOT_STICKY`); pemulihan otomatis belum ada.
 - Project ini belum pernah dibuild. Kalau Android Studio menampilkan error, kirim pesannya.

@@ -95,8 +95,19 @@ fn query_token(parts: &Parts) -> Option<String> {
         .map(|t| t.to_string())
 }
 
-/// Extractor: lolos hanya jika membawa sesi admin yang valid.
+/// Extractor: lolos hanya jika membawa sesi admin yang valid lewat header Authorization.
+/// Token di query string tidak diterima di sini, supaya tidak tercatat di log atau riwayat.
 pub struct Authed;
+
+fn check_session(token: Option<String>, engine: &ServerEngine) -> Result<(), Response> {
+    match token {
+        Some(t) if engine.auth().validate(&t) => Ok(()),
+        _ => Err(error_response(
+            StatusCode::UNAUTHORIZED,
+            "sesi tidak valid atau sudah habis",
+        )),
+    }
+}
 
 #[async_trait]
 impl FromRequestParts<ServerEngine> for Authed {
@@ -106,14 +117,24 @@ impl FromRequestParts<ServerEngine> for Authed {
         parts: &mut Parts,
         engine: &ServerEngine,
     ) -> Result<Self, Self::Rejection> {
+        check_session(bearer_token(&parts.headers), engine).map(|()| Authed)
+    }
+}
+
+/// Extractor khusus WebSocket. Browser tidak bisa mengirim header Authorization
+/// pada handshake WebSocket, jadi token boleh lewat `?token=` di rute ini saja.
+pub struct AuthedWs;
+
+#[async_trait]
+impl FromRequestParts<ServerEngine> for AuthedWs {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        engine: &ServerEngine,
+    ) -> Result<Self, Self::Rejection> {
         let token = bearer_token(&parts.headers).or_else(|| query_token(parts));
-        match token {
-            Some(t) if engine.auth().validate(&t) => Ok(Authed),
-            _ => Err(error_response(
-                StatusCode::UNAUTHORIZED,
-                "sesi tidak valid atau sudah habis",
-            )),
-        }
+        check_session(token, engine).map(|()| AuthedWs)
     }
 }
 
@@ -176,7 +197,7 @@ async fn logs(_auth: Authed, State(engine): State<ServerEngine>) -> Json<Vec<Log
 
 /// Upgrade ke WebSocket. Setelah terhubung, server mengirim snapshot tiap 2 detik.
 async fn ws_handler(
-    _auth: Authed,
+    _auth: AuthedWs,
     ws: WebSocketUpgrade,
     State(engine): State<ServerEngine>,
 ) -> impl IntoResponse {
