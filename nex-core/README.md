@@ -7,6 +7,11 @@ Rust core engine untuk NEX VPS (Phase 1-2), dengan lapisan JNI untuk Android.
 - `GET /api/health` : status hidup dan versi
 - `GET /api/status` : state engine (STOPPED, STARTING, RUNNING, STOPPING, ERROR), alamat bind, dan error terakhir
 - `GET /api/logs` : log server dari buffer memori (200 entri terbaru)
+- `GET /api/files?path=` : isi satu folder (butuh token)
+- `GET /api/storage` : pemakaian penyimpanan (butuh token)
+- `GET /api/files/download?path=` : unduh satu file sebagai aliran (butuh token)
+- `POST /api/files/upload?path=` : upload satu file dengan body mentah, maksimal 512 MB. Tidak menimpa file yang sudah ada (409). Folder induk harus sudah ada (butuh token)
+- `POST /api/files/mkdir?path=` : buat satu folder baru, folder induk harus sudah ada (butuh token)
 
 ## Database log (SQLite)
 

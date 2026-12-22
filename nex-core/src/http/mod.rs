@@ -2,11 +2,16 @@ use std::time::Duration;
 
 use axum::{
     async_trait,
+    body::Body,
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         FromRequestParts, Query, State,
     },
-    http::{header::AUTHORIZATION, request::Parts, HeaderMap, StatusCode},
+    http::{
+        header::{AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE},
+        request::Parts,
+        HeaderMap, HeaderValue, StatusCode,
+    },
     response::{Html, IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -14,12 +19,15 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tracing::error;
+use futures_util::StreamExt;
+use tokio::io::AsyncWriteExt;
+use tokio_util::io::ReaderStream;
 
 use crate::{
     auth::{AuthError, SESSION_TTL_SECS},
     engine::{ServerEngine, StatusView},
     logs::LogEntry,
-    storage::StorageError,
+    storage::{StorageError, MAX_UPLOAD_BYTES},
 };
 
 #[derive(Serialize)]
@@ -217,6 +225,10 @@ fn storage_error(e: StorageError) -> Response {
         StorageError::InvalidPath => error_response(StatusCode::BAD_REQUEST, "path tidak valid"),
         StorageError::NotFound => error_response(StatusCode::NOT_FOUND, "folder tidak ditemukan"),
         StorageError::NotDirectory => error_response(StatusCode::BAD_REQUEST, "bukan folder"),
+        StorageError::IsDirectory => error_response(StatusCode::BAD_REQUEST, "bukan file"),
+        StorageError::AlreadyExists => error_response(StatusCode::CONFLICT, "sudah ada"),
+        StorageError::TooLarge => error_response(StatusCode::PAYLOAD_TOO_LARGE, "file terlalu besar"),
+        StorageError::Aborted => error_response(StatusCode::BAD_REQUEST, "upload terputus"),
         StorageError::Io(msg) => {
             error!(error = %msg, "kesalahan penyimpanan");
             error_response(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan penyimpanan")
@@ -243,6 +255,128 @@ async fn storage_usage(_auth: Authed, State(engine): State<ServerEngine>) -> Res
     }
 }
 
+fn ascii_filename(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_ascii() && c != '"' && !c.is_control() { c } else { '_' })
+        .collect()
+}
+
+/// Upload satu file: body mentah (bukan multipart), path tujuan lewat `?path=`.
+/// Data ditulis ke file sementara dulu, dan baru dipindah ke tujuan jika sudah lengkap.
+async fn files_upload(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<ListQuery>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let (target, part) = match engine.storage().upload_target(&q.path) {
+        Ok(paths) => paths,
+        Err(e) => return storage_error(e),
+    };
+
+    // Tolak lebih awal jika klien sudah menyatakan ukuran yang terlalu besar.
+    let declared = headers
+        .get(CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if declared.is_some_and(|n| n > MAX_UPLOAD_BYTES) {
+        return storage_error(StorageError::TooLarge);
+    }
+
+    let mut file = match tokio::fs::File::create(&part).await {
+        Ok(f) => f,
+        Err(e) => return storage_error(StorageError::Io(e.to_string())),
+    };
+
+    let mut stream = Box::pin(body.into_data_stream());
+    let mut written: u64 = 0;
+    let outcome: Result<(), StorageError> = loop {
+        match stream.next().await {
+            None => break Ok(()),
+            Some(Err(e)) => {
+                error!(error = %e, "upload terputus");
+                break Err(StorageError::Aborted);
+            }
+            Some(Ok(chunk)) => {
+                written += chunk.len() as u64;
+                if written > MAX_UPLOAD_BYTES {
+                    break Err(StorageError::TooLarge);
+                }
+                if let Err(e) = file.write_all(&chunk).await {
+                    break Err(StorageError::Io(e.to_string()));
+                }
+            }
+        }
+    };
+
+    let outcome = match outcome {
+        Ok(()) => file.flush().await.map_err(|e| StorageError::Io(e.to_string())),
+        Err(e) => Err(e),
+    };
+    drop(file);
+
+    match outcome.and_then(|()| engine.storage().commit_upload(&part, &target)) {
+        Ok(()) => (
+            StatusCode::CREATED,
+            Json(json!({ "path": q.path, "size": written })),
+        )
+            .into_response(),
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&part).await;
+            storage_error(e)
+        }
+    }
+}
+
+/// Unduh satu file. Dikirim sebagai aliran, jadi file besar tidak dimuat penuh ke memori.
+async fn files_download(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<ListQuery>,
+) -> Response {
+    let path = match engine.storage().file_path(&q.path) {
+        Ok(p) => p,
+        Err(e) => return storage_error(e),
+    };
+    let file = match tokio::fs::File::open(&path).await {
+        Ok(f) => f,
+        Err(e) => return storage_error(StorageError::Io(e.to_string())),
+    };
+    let len = match file.metadata().await {
+        Ok(m) => m.len(),
+        Err(e) => return storage_error(StorageError::Io(e.to_string())),
+    };
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    let mut response = Response::new(Body::from_stream(ReaderStream::new(file)));
+    let headers = response.headers_mut();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(len));
+    if let Ok(v) = HeaderValue::from_str(&format!(
+        "attachment; filename=\"{}\"",
+        ascii_filename(&name)
+    )) {
+        headers.insert(CONTENT_DISPOSITION, v);
+    }
+    response
+}
+
+/// Buat satu folder baru lewat `?path=`. Folder induk harus sudah ada.
+async fn files_mkdir(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<ListQuery>,
+) -> Response {
+    match engine.storage().create_dir(&q.path) {
+        Ok(()) => (StatusCode::CREATED, Json(json!({ "path": q.path }))).into_response(),
+        Err(e) => storage_error(e),
+    }
+}
+
 pub fn router(engine: ServerEngine) -> Router {
     Router::new()
         .route("/", get(dashboard))
@@ -255,6 +389,9 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/logs", get(logs))
         .route("/api/files", get(files_list))
         .route("/api/storage", get(storage_usage))
+        .route("/api/files/upload", post(files_upload))
+        .route("/api/files/download", get(files_download))
+        .route("/api/files/mkdir", post(files_mkdir))
         .route("/api/ws", get(ws_handler))
         .with_state(engine)
 }

@@ -1,6 +1,7 @@
 //! Penyimpanan file pribadi. Semua path dibatasi di dalam satu folder root.
 
 use std::{
+    ffi::OsStr,
     fs,
     io,
     path::{Component, Path, PathBuf},
@@ -8,6 +9,13 @@ use std::{
 };
 
 use serde::Serialize;
+
+/// Akhiran file sementara saat upload. Nama dengan akhiran ini dicadangkan:
+/// tidak bisa dibuat pengguna dan disembunyikan dari daftar file.
+pub const PART_SUFFIX: &str = ".nex-part";
+
+/// Batas ukuran satu file upload. Nilai ini nanti bisa mengikuti kelas perangkat.
+pub const MAX_UPLOAD_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FileEntry {
@@ -22,6 +30,10 @@ pub enum StorageError {
     InvalidPath,
     NotFound,
     NotDirectory,
+    IsDirectory,
+    AlreadyExists,
+    TooLarge,
+    Aborted,
     Io(String),
 }
 
@@ -32,6 +44,14 @@ pub struct Storage {
 
 fn io_err(e: io::Error) -> StorageError {
     StorageError::Io(e.to_string())
+}
+
+fn check_name(name: &OsStr) -> Result<(), StorageError> {
+    let s = name.to_string_lossy();
+    if s.ends_with(PART_SUFFIX) || s.chars().any(|c| c.is_control()) {
+        return Err(StorageError::InvalidPath);
+    }
+    Ok(())
 }
 
 impl Storage {
@@ -46,8 +66,8 @@ impl Storage {
         &self.root
     }
 
-    /// Mengubah path relatif (misalnya "foto/2026") menjadi path absolut di dalam root.
-    /// Path yang keluar dari root ("..", path absolut, atau symlink ke luar) ditolak.
+    /// Mengubah path relatif (misalnya \"foto/2026\") menjadi path absolut di dalam root.
+    /// Path yang keluar dari root (\"..\", path absolut, atau symlink ke luar) ditolak.
     pub fn resolve(&self, rel: &str) -> Result<PathBuf, StorageError> {
         if rel.contains('\0') {
             return Err(StorageError::InvalidPath);
@@ -69,7 +89,7 @@ impl Storage {
         Ok(out)
     }
 
-    /// Isi satu folder. Folder dulu, lalu nama urut abjad. Symlink dilewati.
+    /// Isi satu folder. Folder dulu, lalu nama urut abjad. Symlink dan file sementara upload dilewati.
     pub fn list(&self, rel: &str) -> Result<Vec<FileEntry>, StorageError> {
         let dir = self.resolve(rel)?;
         if !dir.exists() {
@@ -82,6 +102,10 @@ impl Storage {
         let mut out = Vec::new();
         for entry in fs::read_dir(&dir).map_err(io_err)? {
             let entry = entry.map_err(io_err)?;
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.ends_with(PART_SUFFIX) {
+                continue;
+            }
             let meta = entry.metadata().map_err(io_err)?;
             if meta.file_type().is_symlink() {
                 continue;
@@ -94,7 +118,7 @@ impl Storage {
                 .map(|d| d.as_millis())
                 .unwrap_or(0);
             out.push(FileEntry {
-                name: entry.file_name().to_string_lossy().to_string(),
+                name,
                 kind: if is_dir { "dir" } else { "file" },
                 size: if is_dir { 0 } else { meta.len() },
                 modified_ms,
@@ -107,6 +131,76 @@ impl Storage {
                 .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
         });
         Ok(out)
+    }
+
+    /// Memeriksa path tujuan untuk operasi tulis: bukan root, nama valid,
+    /// dan folder induk harus sudah ada serta berada di dalam root.
+    fn checked_write_target(&self, rel: &str) -> Result<PathBuf, StorageError> {
+        let target = self.resolve(rel)?;
+        if target == self.root {
+            return Err(StorageError::InvalidPath);
+        }
+        let name = target.file_name().ok_or(StorageError::InvalidPath)?;
+        check_name(name)?;
+        let parent = target.parent().ok_or(StorageError::InvalidPath)?;
+        let canon_parent = fs::canonicalize(parent).map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => StorageError::NotFound,
+            _ => io_err(e),
+        })?;
+        if !canon_parent.starts_with(&self.root) {
+            return Err(StorageError::InvalidPath);
+        }
+        if !canon_parent.is_dir() {
+            return Err(StorageError::NotDirectory);
+        }
+        Ok(target)
+    }
+
+    /// Membuat satu folder baru. Folder induk harus sudah ada.
+    pub fn create_dir(&self, rel: &str) -> Result<(), StorageError> {
+        let target = self.checked_write_target(rel)?;
+        match fs::create_dir(&target) {
+            Ok(()) => Ok(()),
+            Err(e) => match e.kind() {
+                io::ErrorKind::AlreadyExists => Err(StorageError::AlreadyExists),
+                io::ErrorKind::NotFound => Err(StorageError::NotFound),
+                _ => Err(io_err(e)),
+            },
+        }
+    }
+
+    /// Menyiapkan upload: mengembalikan (path tujuan, path file sementara).
+    /// Tujuan yang sudah ada (file, folder, atau symlink) ditolak agar tidak tertimpa.
+    pub fn upload_target(&self, rel: &str) -> Result<(PathBuf, PathBuf), StorageError> {
+        let target = self.checked_write_target(rel)?;
+        if target.symlink_metadata().is_ok() {
+            return Err(StorageError::AlreadyExists);
+        }
+        let name = target.file_name().ok_or(StorageError::InvalidPath)?;
+        let mut part_name = name.to_os_string();
+        part_name.push(PART_SUFFIX);
+        let part = target.with_file_name(part_name);
+        Ok((target, part))
+    }
+
+    /// Memindahkan file sementara upload ke tujuan akhir. Pindah dilakukan sebagai satu operasi.
+    pub fn commit_upload(&self, part: &Path, target: &Path) -> Result<(), StorageError> {
+        if target.symlink_metadata().is_ok() {
+            return Err(StorageError::AlreadyExists);
+        }
+        fs::rename(part, target).map_err(io_err)
+    }
+
+    /// Path absolut sebuah file untuk diunduh. Folder dan path yang tidak ada ditolak.
+    pub fn file_path(&self, rel: &str) -> Result<PathBuf, StorageError> {
+        let path = self.resolve(rel)?;
+        if !path.exists() {
+            return Err(StorageError::NotFound);
+        }
+        if path.is_dir() {
+            return Err(StorageError::IsDirectory);
+        }
+        Ok(path)
     }
 
     /// Total ukuran semua file di dalam root (symlink tidak dihitung).
