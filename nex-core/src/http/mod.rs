@@ -17,7 +17,7 @@ use tracing::error;
 
 use crate::{
     auth::{AuthError, SESSION_TTL_SECS},
-    engine::{ServerEngine, StatusView},
+    engine::{ServerEngine, ServerState, StatusView},
     logs::LogEntry,
 };
 
@@ -163,10 +163,19 @@ async fn server_start(_auth: Authed, State(engine): State<ServerEngine>) -> Resp
 }
 
 async fn server_stop(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
-    match engine.stop().await {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(e) => error_response(StatusCode::CONFLICT, &e.to_string()),
+    let state = engine.state().await;
+    if state != ServerState::Running {
+        return error_response(
+            StatusCode::CONFLICT,
+            &format!("server tidak sedang berjalan (state {state:?})"),
+        );
     }
+    // Stop dijalankan di background. Jika ditunggu di sini, shutdown akan menunggu
+    // request ini selesai, sedangkan request ini menunggu shutdown: saling menunggu.
+    tokio::spawn(async move {
+        let _ = engine.stop().await;
+    });
+    Json(json!({ "ok": true, "state": "STOPPING" })).into_response()
 }
 
 /// Status diambil langsung dari engine, bukan nilai tiruan.
