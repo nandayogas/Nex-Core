@@ -5,108 +5,56 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NEX VPS</title>
 <style>
-:root {
-  color-scheme: dark;
-  --bg:#0a0e1a; --surface:#121829; --border:#232b45; --row:#1b2238;
-  --fg:#f1f5f9; --muted:#8b93a7; --primary:#7c3aed; --light:#a78bfa;
-  --ok:#22c55e; --err:#ef4444; --accent:#22d3ee;
-}
+:root { color-scheme: dark; --bg:#14141a; --card:#1f1f28; --fg:#e8e8f0; --muted:#9a9aaa; --accent:#c9a7ff; --err:#ff8080; --ok:#7de3a0; }
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }
-body {
-  margin: 0; min-height: 100vh; padding: 20px 16px 32px;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  background: var(--bg); color: var(--fg);
-}
-main { max-width: 880px; margin: 0 auto; }
-header.top { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
-.logo {
-  width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center;
-  font-weight: 800; font-size: 1.25rem; color: #fff;
-  background: linear-gradient(135deg, var(--primary), var(--accent));
-}
-h1 { margin: 0; font-size: 1.4rem; letter-spacing: .02em; }
-.tag { margin: 2px 0 0; color: var(--muted); font-size: .9rem; }
-.card {
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: 16px; padding: 18px; margin-bottom: 12px;
-}
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
-.card-title { color: var(--muted); font-size: .85rem; margin: 0 0 10px; }
-.row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; flex-wrap: wrap; }
-.muted { color: var(--muted); }
-.err { color: var(--err); min-height: 1.2em; margin-top: 8px; font-size: .9rem; }
-.badge {
-  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
-  border-radius: 999px; font-size: .85rem; background: #1b2238; color: var(--muted);
-}
-.badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.badge.running { background: rgba(34,197,94,.15); color: var(--ok); }
-.badge.error { background: rgba(239,68,68,.15); color: var(--err); }
-.addr { font-family: ui-monospace, monospace; font-size: .95rem; word-break: break-all; }
-button {
-  background: linear-gradient(135deg, var(--primary), #6821ea); color: #fff; border: 0;
-  border-radius: 12px; padding: 11px 18px; font-size: 1rem; cursor: pointer; margin-top: 6px;
-}
-button.secondary { background: var(--row); color: var(--fg); border: 1px solid var(--border); }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
-input {
-  width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--border);
-  background: #0d1220; color: var(--fg); font-size: 1rem; margin: 6px 0;
-}
-.auth { max-width: 420px; margin: 40px auto 0; }
-.logs {
-  font-family: ui-monospace, monospace; font-size: .85rem; line-height: 1.5;
-  max-height: 420px; overflow: auto; white-space: pre-wrap; color: var(--muted);
-}
+body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--fg); padding:16px; max-width:720px; }
+h1 { margin:0 0 12px; font-size:1.6rem; }
+.card { background:var(--card); border-radius:12px; padding:16px; margin-bottom:12px; }
+.row { display:flex; justify-content:space-between; gap:12px; padding:4px 0; flex-wrap:wrap; }
+.muted { color:var(--muted); }
+button { background:var(--accent); color:#1a1030; border:0; border-radius:999px; padding:10px 18px; font-size:1rem; cursor:pointer; margin:4px 6px 4px 0; }
+button.secondary { background:#3a3a48; color:var(--fg); }
+input { width:100%; padding:10px; border-radius:8px; border:1px solid #3a3a48; background:#121218; color:var(--fg); font-size:1rem; margin:6px 0; }
+.err { color:var(--err); min-height:1.2em; margin-top:6px; }
+.logs { font-family: ui-monospace, monospace; font-size:.85rem; max-height:360px; overflow:auto; white-space:pre-wrap; }
+.badge { padding:2px 10px; border-radius:999px; font-size:.85rem; background:#2d2d3a; }
+.badge.running { background:#1f4d33; color:var(--ok); }
+.badge.error { background:#4d1f1f; color:var(--err); }
 </style>
 </head>
 <body>
-<main>
-<header class="top">
-  <div class="logo">N</div>
-  <div>
-    <h1>NEX VPS</h1>
-    <p class="tag">Your Android. Your Private Infrastructure.</p>
-  </div>
-</header>
+<h1>NEX VPS</h1>
 
-<section id="setup" class="card auth" hidden>
-  <p class="card-title">Buat password admin (minimal 8 karakter)</p>
+<section id="setup" class="card" hidden>
+  <div>Buat password admin (minimal 8 karakter)</div>
   <input id="setup-pw" type="password" placeholder="Password" autocomplete="new-password">
   <input id="setup-pw2" type="password" placeholder="Ulangi password" autocomplete="new-password">
   <button id="setup-btn">Buat admin</button>
   <div id="setup-err" class="err"></div>
 </section>
 
-<section id="login" class="card auth" hidden>
-  <p class="card-title">Masuk ke dashboard admin</p>
+<section id="login" class="card" hidden>
   <input id="login-pw" type="password" placeholder="Password admin" autocomplete="current-password">
   <button id="login-btn">Masuk</button>
   <div id="login-err" class="err"></div>
 </section>
 
 <section id="dash" hidden>
-  <div class="grid">
-    <div class="card">
-      <p class="card-title">Status server</p>
-      <div class="row"><span id="state" class="badge">-</span></div>
-      <div class="row"><span class="muted">Alamat</span><span id="addr" class="addr">-</span></div>
-      <div class="row"><span class="muted">Error terakhir</span><span id="lasterr" class="muted">-</span></div>
-    </div>
-    <div class="card">
-      <p class="card-title">Sesi</p>
-      <p class="muted" style="margin:0 0 6px">Start dan Stop dilakukan dari aplikasi Android.</p>
+  <div class="card">
+    <div class="row"><span>Status</span><span id="state" class="badge">-</span></div>
+    <div class="row"><span>Alamat</span><span id="addr">-</span></div>
+    <div class="row"><span>Error terakhir</span><span id="lasterr" class="muted">-</span></div>
+    <div>
       <button id="logout-btn" class="secondary">Keluar</button>
-      <p id="conn" class="muted" style="margin:10px 0 0;font-size:.85rem">Menghubungkan...</p>
     </div>
+    <div class="muted">Start dan Stop dilakukan dari aplikasi Android.</div>
   </div>
   <div class="card">
-    <p class="card-title">Log terbaru</p>
+    <div class="muted" style="margin-bottom:6px">Log terbaru</div>
     <div id="logs" class="logs">(belum ada log)</div>
   </div>
+  <div id="conn" class="muted">Menghubungkan...</div>
 </section>
-</main>
 
 <script>
 (() => {

@@ -5,11 +5,7 @@ use std::{
     fs,
     io,
     path::{Component, Path, PathBuf},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Mutex,
-    },
-    time::{SystemTime, UNIX_EPOCH},
+    time::UNIX_EPOCH,
 };
 
 use serde::Serialize;
@@ -45,8 +41,6 @@ pub enum StorageError {
 #[derive(Debug)]
 pub struct Storage {
     root: PathBuf,
-    /// Menjaga cek "tujuan sudah ada" dan pemindahan file tidak disela upload lain.
-    commit_lock: Mutex<()>,
 }
 
 fn io_err(e: io::Error) -> StorageError {
@@ -66,7 +60,6 @@ impl Storage {
         fs::create_dir_all(&root)?;
         Ok(Self {
             root: fs::canonicalize(root)?,
-            commit_lock: Mutex::new(()),
         })
     }
 
@@ -184,20 +177,15 @@ impl Storage {
         if target.symlink_metadata().is_ok() {
             return Err(StorageError::AlreadyExists);
         }
-        // Nama unik per upload, supaya dua upload ke tujuan yang sama tidak berbagi file.
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
-        let part = target.with_file_name(format!(".upload-{stamp}-{seq}{PART_SUFFIX}"));
+        let name = target.file_name().ok_or(StorageError::InvalidPath)?;
+        let mut part_name = name.to_os_string();
+        part_name.push(PART_SUFFIX);
+        let part = target.with_file_name(part_name);
         Ok((target, part))
     }
 
     /// Memindahkan file sementara upload ke tujuan akhir. Pindah dilakukan sebagai satu operasi.
     pub fn commit_upload(&self, part: &Path, target: &Path) -> Result<(), StorageError> {
-        let _lock = self.commit_lock.lock().unwrap_or_else(|e| e.into_inner());
         if target.symlink_metadata().is_ok() {
             return Err(StorageError::AlreadyExists);
         }
