@@ -14,6 +14,7 @@ use crate::{
     error::CoreError,
     http,
     logs::{LogBuffer, LogEntry},
+    requests::RequestLog,
     services::ServiceStore,
     sites::SiteStore,
     storage::Storage,
@@ -52,6 +53,7 @@ pub struct ServerEngine {
     storage: Arc<Storage>,
     sites: Arc<SiteStore>,
     services: Arc<ServiceStore>,
+    requests: Arc<RequestLog>,
     shutdown_tx: broadcast::Sender<()>,
 }
 
@@ -117,6 +119,7 @@ impl ServerEngine {
             storage: Arc::new(storage),
             sites: Arc::new(sites),
             services: Arc::new(services),
+            requests: Arc::new(RequestLog::default()),
             shutdown_tx: broadcast::channel(4).0,
         }
     }
@@ -140,6 +143,11 @@ impl ServerEngine {
             addr: self.addr.to_string(),
             last_error: g.last_error.clone(),
         }
+    }
+
+    /// Log request HTTP di memori.
+    pub fn requests(&self) -> &RequestLog {
+        &self.requests
     }
 
     /// Penyimpanan file pribadi.

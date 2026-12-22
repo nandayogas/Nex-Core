@@ -1,7 +1,7 @@
 use std::{
     net::{IpAddr, SocketAddr},
     path::PathBuf,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use axum::{
@@ -17,7 +17,7 @@ use axum::{
             CONTENT_SECURITY_POLICY, CONTENT_TYPE,
         },
         request::Parts,
-        HeaderMap, HeaderValue, StatusCode,
+        HeaderMap, HeaderValue, Method, StatusCode,
     },
     response::{Html, IntoResponse, Response},
     middleware::{self, Next},
@@ -32,9 +32,10 @@ use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 
 use crate::{
-    auth::{AuthError, SESSION_TTL_SECS},
+    auth::{AuthError, TokenError, SESSION_TTL_SECS},
     engine::{ServerEngine, ServerState, StatusView},
     logs::LogEntry,
+    requests::RequestEntry,
     services::{ServiceError, ServiceId},
     storage::{StorageError, MAX_UPLOAD_BYTES},
 };
@@ -126,7 +127,14 @@ impl FromRequestParts<ServerEngine> for Authed {
         parts: &mut Parts,
         engine: &ServerEngine,
     ) -> Result<Self, Self::Rejection> {
-        check_session(bearer_token(&parts.headers), engine).map(|()| Authed)
+        let token = bearer_token(&parts.headers);
+        // API token hanya boleh membaca (GET).
+        if parts.method == Method::GET {
+            if token.as_deref().is_some_and(|t| engine.auth().validate_api_token(t)) {
+                return Ok(Authed);
+            }
+        }
+        check_session(token, engine).map(|()| Authed)
     }
 }
 
@@ -744,6 +752,133 @@ async fn services_toggle(
     }
 }
 
+// ---------- Fase 6: log request, API token, dokumentasi ----------
+
+/// Hanya sesi login admin. API token tidak diterima di sini.
+pub struct SessionOnly;
+
+#[async_trait]
+impl FromRequestParts<ServerEngine> for SessionOnly {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        engine: &ServerEngine,
+    ) -> Result<Self, Self::Rejection> {
+        check_session(bearer_token(&parts.headers), engine).map(|()| SessionOnly)
+    }
+}
+
+async fn record_requests(State(engine): State<ServerEngine>, req: Request, next: Next) -> Response {
+    let method = req.method().as_str().to_string();
+    let path = req.uri().path().to_string();
+    let start = Instant::now();
+    let res = next.run(req).await;
+    if path != "/api/requests" {
+        let ms = start.elapsed().as_millis() as u64;
+        engine.requests().push(&method, &path, res.status().as_u16(), ms);
+    }
+    res
+}
+
+async fn requests_list(_auth: Authed, State(engine): State<ServerEngine>) -> Json<Vec<RequestEntry>> {
+    Json(engine.requests().recent())
+}
+
+async fn api_docs(_auth: Authed) -> Json<serde_json::Value> {
+    let item = |method: &str, path: &str, auth: &str, info: &str| {
+        json!({ "method": method, "path": path, "auth": auth, "info": info })
+    };
+    Json(json!({
+        "auth": {
+            "session": "Authorization: Bearer <token dari /api/auth/login>",
+            "api_token": "Authorization: Bearer nex_... (hanya GET)"
+        },
+        "endpoints": [
+            item("GET", "/api/health", "publik", "status hidup dan versi"),
+            item("POST", "/api/auth/login", "publik", "body {\"password\":\"...\"}"),
+            item("GET", "/api/status", "baca", "state engine"),
+            item("GET", "/api/logs", "baca", "log server"),
+            item("GET", "/api/requests", "baca", "200 request terakhir"),
+            item("GET", "/api/storage", "baca", "pemakaian penyimpanan"),
+            item("GET", "/api/files?path=", "baca", "isi folder"),
+            item("GET", "/api/files/download?path=", "baca", "unduh file"),
+            item("POST", "/api/files/upload?path=", "sesi", "body mentah"),
+            item("POST", "/api/files/mkdir?path=", "sesi", "buat folder"),
+            item("POST", "/api/files/delete?path=", "sesi", "hapus"),
+            item("POST", "/api/files/rename?from=&to=", "sesi", "ganti nama"),
+            item("POST", "/api/files/copy?from=&to=", "sesi", "salin file"),
+            item("GET", "/api/sites", "baca", "daftar situs"),
+            item("GET", "/api/services", "baca", "daftar layanan"),
+            item("GET", "/api/tokens", "sesi", "daftar API token"),
+            item("POST", "/api/tokens", "sesi", "body {\"name\":\"laptop\",\"days\":30}"),
+            item("POST", "/api/tokens/revoke", "sesi", "body {\"id\":1}")
+        ]
+    }))
+}
+
+#[derive(Deserialize)]
+struct NewToken {
+    name: String,
+    #[serde(default = "default_token_days")]
+    days: u32,
+}
+
+fn default_token_days() -> u32 {
+    30
+}
+
+#[derive(Deserialize)]
+struct TokenId {
+    id: i64,
+}
+
+fn token_error(e: TokenError) -> Response {
+    match e {
+        TokenError::InvalidName => error_response(StatusCode::BAD_REQUEST, "nama token 1-40 karakter"),
+        TokenError::InvalidDays => error_response(StatusCode::BAD_REQUEST, "masa berlaku 1-365 hari"),
+        TokenError::TooMany => error_response(StatusCode::CONFLICT, "maksimal 20 token aktif"),
+        TokenError::Internal(msg) => {
+            error!(error = %msg, "kesalahan API token");
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan internal")
+        }
+    }
+}
+
+async fn tokens_list(_auth: SessionOnly, State(engine): State<ServerEngine>) -> Response {
+    match engine.auth().list_api_tokens() {
+        Ok(tokens) => Json(json!({ "tokens": tokens })).into_response(),
+        Err(e) => token_error(e),
+    }
+}
+
+async fn tokens_create(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Json(req): Json<NewToken>,
+) -> Response {
+    match engine.auth().create_api_token(&req.name, req.days) {
+        Ok((id, token)) => (
+            StatusCode::CREATED,
+            Json(json!({ "id": id, "token": token, "note": "simpan sekarang, token tidak ditampilkan lagi" })),
+        )
+            .into_response(),
+        Err(e) => token_error(e),
+    }
+}
+
+async fn tokens_revoke(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Json(req): Json<TokenId>,
+) -> Response {
+    match engine.auth().revoke_api_token(req.id) {
+        Ok(true) => Json(json!({ "revoked": req.id })).into_response(),
+        Ok(false) => error_response(StatusCode::NOT_FOUND, "token tidak ditemukan"),
+        Err(e) => token_error(e),
+    }
+}
+
 pub fn router(engine: ServerEngine) -> Router {
     Router::new()
         .route("/", get(dashboard))
@@ -770,7 +905,12 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/sites/delete", post(sites_delete))
         .route("/api/services", get(services_list))
         .route("/api/services/toggle", post(services_toggle))
+        .route("/api/requests", get(requests_list))
+        .route("/api/docs", get(api_docs))
+        .route("/api/tokens", get(tokens_list).post(tokens_create))
+        .route("/api/tokens/revoke", post(tokens_revoke))
         .layer(middleware::from_fn_with_state(engine.clone(), service_gate))
+        .layer(middleware::from_fn_with_state(engine.clone(), record_requests))
         .with_state(engine)
 }
 

@@ -27,6 +27,11 @@ Endpoint yang butuh token:
 - `POST /api/files/delete?path=`, `POST /api/files/rename?from=&to=`, `POST /api/files/copy?from=&to=`.
 - `GET /api/sites`, `POST /api/sites`, `GET /api/sites/logs`, `POST /api/sites/toggle`, `POST /api/sites/delete`.
 - `GET /api/services`, `POST /api/services/toggle`.
+- `GET /api/requests`: 200 request terakhir (tanpa query string).
+- `GET /api/docs`: dokumentasi API dalam JSON.
+- `GET /api/tokens`, `POST /api/tokens` (`{"name":"laptop","days":30}`), `POST /api/tokens/revoke` (`{"id":1}`): kelola API token. Butuh login admin.
+
+API token (`nex_...`) hanya bisa dipakai untuk endpoint GET yang butuh token.
 - `GET /api/ws` (upgrade WebSocket): setiap 2 detik server mengirim `{"type":"snapshot","status":{...},"logs":[...]}`. Token dikirim lewat query `?token=...`. Saat server berhenti, koneksi ditutup.
 
 `/api/status`, `/api/logs`, dan `/api/ws` butuh token. Sesi berlaku 12 jam. Lima kali password salah berturut-turut dari satu IP mengunci login dari IP itu selama 60 detik. IP lain tidak ikut terkunci.

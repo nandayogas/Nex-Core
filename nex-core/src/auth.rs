@@ -19,6 +19,7 @@ use argon2::{
     Argon2,
 };
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 pub const SESSION_TTL_SECS: u64 = 12 * 60 * 60;
@@ -94,6 +95,14 @@ impl AuthStore {
              );
              CREATE TABLE IF NOT EXISTS sessions (
                  token_hash TEXT PRIMARY KEY,
+                 expires_ms INTEGER NOT NULL,
+                 revoked INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS api_tokens (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 name TEXT NOT NULL,
+                 token_hash TEXT NOT NULL UNIQUE,
+                 created_ms INTEGER NOT NULL,
                  expires_ms INTEGER NOT NULL,
                  revoked INTEGER NOT NULL DEFAULT 0
              );",
@@ -238,5 +247,114 @@ impl AuthStore {
         )
         .map_err(internal)?;
         Ok(())
+    }
+}
+
+// ---------- API token (baca saja) ----------
+
+pub const API_TOKEN_PREFIX: &str = "nex_";
+const MAX_API_TOKENS: i64 = 20;
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum TokenError {
+    InvalidName,
+    InvalidDays,
+    TooMany,
+    Internal(String),
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ApiTokenInfo {
+    pub id: i64,
+    pub name: String,
+    pub created_ms: i64,
+    pub expires_ms: i64,
+}
+
+fn token_internal(e: rusqlite::Error) -> TokenError {
+    TokenError::Internal(e.to_string())
+}
+
+impl AuthStore {
+    /// Membuat token baru. Token asli hanya dikembalikan sekali; database menyimpan hash-nya.
+    pub fn create_api_token(&self, name: &str, days: u32) -> Result<(i64, String), TokenError> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 40 || name.chars().any(|c| c.is_control()) {
+            return Err(TokenError::InvalidName);
+        }
+        if days == 0 || days > 365 {
+            return Err(TokenError::InvalidDays);
+        }
+        let now = now_ms();
+        let conn = self.conn();
+        conn.execute(
+            "DELETE FROM api_tokens WHERE revoked = 1 OR expires_ms <= ?1",
+            params![now],
+        )
+        .map_err(token_internal)?;
+        let active: i64 = conn
+            .query_row("SELECT COUNT(*) FROM api_tokens", [], |r| r.get(0))
+            .map_err(token_internal)?;
+        if active >= MAX_API_TOKENS {
+            return Err(TokenError::TooMany);
+        }
+        let token = format!("{API_TOKEN_PREFIX}{}", random_token());
+        conn.execute(
+            "INSERT INTO api_tokens (name, token_hash, created_ms, expires_ms, revoked)
+             VALUES (?1, ?2, ?3, ?4, 0)",
+            params![name, sha256_hex(&token), now, now + i64::from(days) * DAY_MS],
+        )
+        .map_err(token_internal)?;
+        Ok((conn.last_insert_rowid(), token))
+    }
+
+    pub fn list_api_tokens(&self) -> Result<Vec<ApiTokenInfo>, TokenError> {
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, name, created_ms, expires_ms FROM api_tokens
+                 WHERE revoked = 0 AND expires_ms > ?1 ORDER BY id",
+            )
+            .map_err(token_internal)?;
+        let rows = stmt
+            .query_map(params![now_ms()], |r| {
+                Ok(ApiTokenInfo {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    created_ms: r.get(2)?,
+                    expires_ms: r.get(3)?,
+                })
+            })
+            .map_err(token_internal)?;
+        let list = rows.collect::<Result<Vec<_>, _>>().map_err(token_internal);
+        list
+    }
+
+    pub fn revoke_api_token(&self, id: i64) -> Result<bool, TokenError> {
+        let conn = self.conn();
+        let changed = conn
+            .execute(
+                "UPDATE api_tokens SET revoked = 1 WHERE id = ?1 AND revoked = 0",
+                params![id],
+            )
+            .map_err(token_internal)?;
+        Ok(changed > 0)
+    }
+
+    pub fn validate_api_token(&self, token: &str) -> bool {
+        if !token.starts_with(API_TOKEN_PREFIX) {
+            return false;
+        }
+        let conn = self.conn();
+        let found: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM api_tokens WHERE token_hash = ?1 AND revoked = 0 AND expires_ms > ?2",
+                params![sha256_hex(token), now_ms()],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap_or(None);
+        found.is_some()
     }
 }
