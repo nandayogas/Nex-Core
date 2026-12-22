@@ -94,21 +94,30 @@ class ServerService : Service() {
             .setContentTitle("NEX VPS")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
+            // Pop-up hanya saat notifikasi pertama dikirim, bukan setiap update.
+            .setOnlyAlertOnce(true)
             .build()
 
     private fun createChannel() {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Server NEX VPS", NotificationManager.IMPORTANCE_LOW)
-        )
+        // Kanal lama dengan importance LOW tidak bisa dinaikkan, jadi dihapus dan dibuat ulang.
+        nm.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+        val channel = NotificationChannel(
+            CHANNEL_ID, "Server NEX VPS", NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Notifikasi saat server NEX VPS berjalan"
+        }
+        nm.createNotificationChannel(channel)
     }
 
     companion object {
         const val ACTION_START = "com.nex.vps.START"
         const val ACTION_STOP = "com.nex.vps.STOP"
         const val EXTRA_BIND = "bind"
-        const val CHANNEL_ID = "nex_server"
+        const val CHANNEL_ID = "nex_server_alert"
+        private const val LEGACY_CHANNEL_ID = "nex_server"
         private const val DEFAULT_BIND = "127.0.0.1:8080"
         private const val NOTIF_ID = 1
 
