@@ -3,12 +3,15 @@ package com.nex.vps
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.nex.vps.ui.theme.NexColors
 
@@ -84,6 +87,8 @@ fun NetworkTab(
     lanAddress: String?,
     onLanChange: (Boolean) -> Unit,
     message: String,
+    port: String,
+    onPortChange: (String) -> Unit,
 ) {
     NexCard {
         Row(
@@ -103,6 +108,23 @@ fun NetworkTab(
         }
     }
 
+    NexCard(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedTextField(
+            value = port,
+            onValueChange = onPortChange,
+            label = { Text("Port server") },
+            singleLine = true,
+            isError = port.toIntOrNull()?.let { it !in 1024..65535 } ?: true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            "1024 sampai 65535. Berlaku setelah server di-Stop lalu Start lagi.",
+            color = NexColors.TextSecondary,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+
     if (lan && lanAddress != null) {
         NexCard(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Alamat LAN", color = NexColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
@@ -120,7 +142,7 @@ fun NetworkTab(
     }
 
     NexCard(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Port dan remote access", color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
+        Text("Remote access", color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
         Text(
             "Belum tersedia. Akan hadir di fase Network & Security.",
             color = NexColors.TextSecondary,

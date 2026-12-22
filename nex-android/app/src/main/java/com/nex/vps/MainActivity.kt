@@ -45,7 +45,8 @@ import org.json.JSONObject
 
 // Hanya loopback secara default. Akses LAN harus dinyalakan manual lewat switch.
 private const val BIND_ADDR = "127.0.0.1:8080"
-private const val LAN_PORT = 8080
+private const val DEFAULT_PORT = 8080
+private const val KEY_PORT = "server_port"
 private const val KEY_LAN = "lan_enabled"
 private const val REQ_NOTIF = 100
 
@@ -109,6 +110,11 @@ fun ServerScreen() {
     var diag by remember { mutableStateOf<Diagnostics?>(null) }
     var lan by remember { mutableStateOf(prefs(context).getBoolean(KEY_LAN, false)) }
     var lanIp by remember { mutableStateOf<String?>(null) }
+    var portText by remember {
+        mutableStateOf(prefs(context).getInt(KEY_PORT, DEFAULT_PORT).toString())
+    }
+    // Tanpa root, aplikasi hanya boleh memakai port 1024 ke atas.
+    val port = portText.toIntOrNull()?.takeIf { it in 1024..65535 }
     var tab by remember { mutableStateOf(NexTab.HOME) }
     var showFiles by remember { mutableStateOf(false) }
     var showSites by remember { mutableStateOf(false) }
@@ -150,16 +156,20 @@ fun ServerScreen() {
 
     fun startServer() {
         message = ""
+        if (port == null) {
+            message = "Port harus angka 1024 sampai 65535. Ubah di tab Network."
+            return
+        }
         val bind: String? = if (lan) {
             val ip = LanAddress.wifiIpv4()
             if (ip == null) {
                 message = "Wi-Fi belum terhubung. Sambungkan Wi-Fi, atau matikan Akses LAN."
                 null
             } else {
-                "$ip:$LAN_PORT"
+                "$ip:$port"
             }
         } else {
-            BIND_ADDR
+            "127.0.0.1:$port"
         }
         if (bind != null) ServerService.start(context, bind)
     }
@@ -245,12 +255,19 @@ fun ServerScreen() {
                 )
                 NexTab.NETWORK -> NetworkTab(
                     lan = lan,
-                    lanAddress = if (lan) "http://${lanIp ?: "Wi-Fi belum terhubung"}:$LAN_PORT" else null,
+                    lanAddress = if (lan) "http://${lanIp ?: "Wi-Fi belum terhubung"}:${port ?: "?"}" else null,
                     onLanChange = {
                         lan = it
                         prefs(context).edit().putBoolean(KEY_LAN, it).apply()
                     },
                     message = message,
+                    port = portText,
+                    onPortChange = { text ->
+                        portText = text.filter { it.isDigit() }.take(5)
+                        portText.toIntOrNull()?.takeIf { it in 1024..65535 }?.let {
+                            prefs(context).edit().putInt(KEY_PORT, it).apply()
+                        }
+                    },
                 )
                 NexTab.SETTINGS -> SettingsTab(device = device, diag = diag, logs = logs)
             }
