@@ -5,19 +5,28 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -31,15 +40,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nex.vps.ui.theme.NexColors
 import java.io.IOException
 import java.io.InputStream
 import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,8 +119,9 @@ object FileApi {
         }
     }
 
-    fun mkdir(base: String, token: String, path: String) {
-        val c = conn("http://$base/api/files/mkdir?path=${enc(path)}", "POST", token)
+    /** Permintaan POST tanpa body; dipakai untuk mkdir, delete, dan rename. */
+    private fun postNoBody(url: String, token: String) {
+        val c = conn(url, "POST", token)
         try {
             c.doOutput = true
             c.outputStream.close()
@@ -115,6 +129,18 @@ object FileApi {
         } finally {
             c.disconnect()
         }
+    }
+
+    fun mkdir(base: String, token: String, path: String) {
+        postNoBody("http://$base/api/files/mkdir?path=${enc(path)}", token)
+    }
+
+    fun delete(base: String, token: String, path: String) {
+        postNoBody("http://$base/api/files/delete?path=${enc(path)}", token)
+    }
+
+    fun rename(base: String, token: String, from: String, to: String) {
+        postNoBody("http://$base/api/files/rename?from=${enc(from)}&to=${enc(to)}", token)
     }
 
     /**
@@ -174,6 +200,77 @@ private fun startDownload(context: Context, base: String, token: String, path: S
     context.getSystemService(DownloadManager::class.java).enqueue(request)
 }
 
+/** Satu baris berkas atau folder. Tombol Aksi membuka menu ganti nama, hapus, dan unduh. */
+@Composable
+private fun EntryRow(
+    entry: FileItem,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    onDownload: () -> Unit
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(enabled = entry.isDir, onClick = onOpen)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (entry.isDir) NexColors.Primary.copy(alpha = 0.30f)
+                    else NexColors.Accent.copy(alpha = 0.20f)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                if (entry.isDir) "DIR" else "FILE",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (entry.isDir) NexColors.PrimaryLight else NexColors.Accent
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                entry.name,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                if (entry.isDir) "Folder" else formatSize(entry.size),
+                style = MaterialTheme.typography.bodySmall,
+                color = NexColors.TextSecondary
+            )
+        }
+        Box {
+            TextButton(onClick = { menuOpen = true }) { Text("Aksi") }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("Ganti nama") },
+                    onClick = { menuOpen = false; onRename() }
+                )
+                if (!entry.isDir) {
+                    DropdownMenuItem(
+                        text = { Text("Unduh") },
+                        onClick = { menuOpen = false; onDownload() }
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text("Hapus", color = NexColors.Danger) },
+                    onClick = { menuOpen = false; onDelete() }
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun FileManagerScreen(base: String, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -182,11 +279,17 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var path by remember { mutableStateOf("") }
     var entries by remember { mutableStateOf<List<FileItem>>(emptyList()) }
+    // Folder dan reloadKey asal isi `entries`, supaya daftar lama tidak pernah tampil di folder lain.
+    var loadedFor by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var loading by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableStateOf(0) }
     var showMkdir by remember { mutableStateOf(false) }
     var newFolder by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<FileItem?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<FileItem?>(null) }
 
     // Semua request jaringan jalan di thread IO; hasil dan error dikembalikan ke UI.
     fun <T> call(work: () -> T, onOk: (T) -> Unit) {
@@ -224,7 +327,39 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
 
     LaunchedEffect(token, path, reloadKey) {
         val t = token ?: return@LaunchedEffect
-        call({ FileApi.list(base, t, path) }) { entries = it }
+        // Dijalankan di coroutine milik efek ini: pindah folder membatalkan permintaan lama.
+        val key = path to reloadKey
+        loading = true
+        message = null
+        try {
+            entries = withContext(Dispatchers.IO) { FileApi.list(base, t, key.first) }
+            loadedFor = key
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            if (e.code == 401) {
+                token = null
+                message = "Sesi habis. Masuk lagi."
+            } else {
+                message = e.message
+            }
+        } catch (e: ConnectException) {
+            message = "Server belum berjalan. Tekan Start dulu."
+        } catch (e: Exception) {
+            message = e.message ?: "Terjadi kesalahan."
+        }
+        loading = false
+    }
+
+    val visible = if (loadedFor == path to reloadKey) entries else emptyList()
+
+    // Tombol back HP: naik satu folder, atau tutup File Manager jika sudah di root.
+    BackHandler {
+        if (token != null && path.isNotEmpty()) {
+            path = path.substringBeforeLast('/', "")
+        } else {
+            onBack()
+        }
     }
 
     val current = token
@@ -236,7 +371,8 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
             Text("File Manager", style = MaterialTheme.typography.headlineMedium)
             Text(
                 "Masuk dengan password admin untuk mengakses file.",
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                color = NexColors.TextSecondary
             )
             OutlinedTextField(
                 value = password,
@@ -292,14 +428,97 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
         )
     }
 
+    renameTarget?.let { target ->
+        val newName = renameText.trim()
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Ganti nama") },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    label = { Text("Nama baru") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newName.isNotEmpty() && !newName.contains('/') && newName != target.name,
+                    onClick = {
+                        renameTarget = null
+                        call({
+                            FileApi.rename(base, current, joinPath(path, target.name), joinPath(path, newName))
+                        }) { reloadKey += 1 }
+                    }
+                ) { Text("Simpan") }
+            },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Batal") } }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Hapus ${if (target.isDir) "folder" else "file"}?") },
+            text = {
+                Text(
+                    if (target.isDir) "\"${target.name}\" akan dihapus. Folder harus kosong."
+                    else "\"${target.name}\" akan dihapus permanen."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteTarget = null
+                    call({ FileApi.delete(base, current, joinPath(path, target.name)) }) {
+                        reloadKey += 1
+                    }
+                }) { Text("Hapus", color = NexColors.Danger) }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Batal") } }
+        )
+    }
+
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("File Manager", style = MaterialTheme.typography.headlineMedium)
-        Text("Lokasi: /$path", style = MaterialTheme.typography.bodyMedium)
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Breadcrumb: tiap bagian bisa diklik untuk langsung kembali ke folder itu.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "/",
+                style = MaterialTheme.typography.bodyLarge,
+                color = NexColors.Accent,
+                modifier = Modifier.clickable { path = "" }.padding(end = 6.dp)
+            )
+            val parts = if (path.isEmpty()) emptyList() else path.split('/')
+            parts.forEachIndexed { i, part ->
+                Text(
+                    part,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (i == parts.lastIndex) MaterialTheme.colorScheme.onSurface else NexColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clickable { path = parts.take(i + 1).joinToString("/") }
+                        .padding(end = 6.dp)
+                )
+                if (i != parts.lastIndex) {
+                    Text("›", style = MaterialTheme.typography.bodyLarge, color = NexColors.TextSecondary)
+                    Spacer(Modifier.width(6.dp))
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = onBack) { Text("Kembali") }
             TextButton(enabled = path.isNotEmpty(), onClick = { path = path.substringBeforeLast('/', "") }) {
                 Text("Atas")
@@ -311,37 +530,29 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
             Button(enabled = !busy, onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Upload") }
         }
 
-        if (busy) Text("Memproses...", style = MaterialTheme.typography.bodySmall)
+        if (busy || loading) Text("Memproses...", style = MaterialTheme.typography.bodySmall, color = NexColors.TextSecondary)
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (entries.isEmpty() && !busy && message == null) {
-                item { Text("Folder kosong.", style = MaterialTheme.typography.bodyMedium) }
+            if (visible.isEmpty() && !busy && !loading && message == null) {
+                item { Text("Folder kosong.", style = MaterialTheme.typography.bodyMedium, color = NexColors.TextSecondary) }
             }
-            items(entries) { entry ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = entry.isDir) { path = joinPath(path, entry.name) }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(entry.name, style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            if (entry.isDir) "Folder" else formatSize(entry.size),
-                            style = MaterialTheme.typography.bodySmall
-                        )
+            items(visible) { entry ->
+                EntryRow(
+                    entry = entry,
+                    onOpen = { path = joinPath(path, entry.name) },
+                    onRename = {
+                        renameText = entry.name
+                        renameTarget = entry
+                    },
+                    onDelete = { deleteTarget = entry },
+                    onDownload = {
+                        startDownload(context, base, current, joinPath(path, entry.name), entry.name)
                     }
-                    if (!entry.isDir) {
-                        TextButton(onClick = {
-                            startDownload(context, base, current, joinPath(path, entry.name), entry.name)
-                        }) { Text("Unduh") }
-                    }
-                }
+                )
             }
         }
     }
