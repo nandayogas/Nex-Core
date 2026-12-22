@@ -139,6 +139,11 @@ async fn dashboard_is_public_and_server_control_needs_login() {
     let (code, _) = request(18122, "POST", "/api/server/start", None, None).await;
     assert_eq!(code, 401);
 
+    // Server sudah berjalan dari engine.start() di atas, jadi hentikan dulu lewat API,
+    // lalu start lagi lewat API untuk menguji alur kontrol.
+    let (code, body) = request(18122, "POST", "/api/server/stop", Some(&token), None).await;
+    assert_eq!(code, 200, "{body}");
+
     // Dengan token: start lalu stop lewat API.
     let (code, body) = request(18122, "POST", "/api/server/start", Some(&token), None).await;
     assert_eq!(code, 200, "{body}");
