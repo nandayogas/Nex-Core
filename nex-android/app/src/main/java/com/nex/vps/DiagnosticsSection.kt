@@ -1,21 +1,17 @@
 package com.nex.vps
 
 import android.Manifest
-import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
-import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 
 data class Diagnostics(
     val appVersion: String,
@@ -40,7 +36,7 @@ object DiagnosticsCollector {
         val nm = context.getSystemService(NotificationManager::class.java)
         val channel = nm.getNotificationChannel(ServerService.CHANNEL_ID)
         val channelState = when {
-            channel == null -> "belum dibuat (service belum pernah jalan)"
+            channel == null -> "belum dibuat"
             channel.importance == NotificationManager.IMPORTANCE_NONE -> "dimatikan di pengaturan"
             else -> "aktif"
         }
@@ -63,8 +59,7 @@ private fun yesNo(b: Boolean) = if (b) "ya" else "tidak"
 
 @Composable
 fun DiagnosticsSection(diag: Diagnostics?) {
-    val context = LocalContext.current
-    Column(verticalArrangement = Arrangement.spacedBy(6.dpCompat())) {
+    Column(verticalArrangement = Arrangement.spacedBy(Dp(6f))) {
         Text("Diagnosis", style = MaterialTheme.typography.titleMedium)
         if (diag == null) {
             Text("Membaca diagnosis...", style = MaterialTheme.typography.bodyMedium)
@@ -79,24 +74,5 @@ fun DiagnosticsSection(diag: Diagnostics?) {
         diag.serviceError?.let {
             Text("Error service: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
-
-        if (!diag.notifPermission && Build.VERSION.SDK_INT >= 33) {
-            Button(onClick = {
-                (context as? Activity)?.requestPermissions(
-                    arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100
-                )
-            }) { Text("Minta izin notifikasi") }
-        }
-        Button(onClick = {
-            context.startActivity(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-            )
-        }) { Text("Buka pengaturan notifikasi") }
-        Button(onClick = {
-            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        }) { Text("Buka pengaturan baterai") }
     }
 }
-
-private fun Int.dpCompat() = androidx.compose.ui.unit.Dp(this.toFloat())

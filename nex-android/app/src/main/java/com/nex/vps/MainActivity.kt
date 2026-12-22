@@ -1,9 +1,13 @@
 package com.nex.vps
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +39,7 @@ import org.json.JSONObject
 
 // Alamat bind untuk tahap ini: hanya loopback (sesuai PRD, tidak terbuka ke LAN).
 private const val BIND_ADDR = "127.0.0.1:8080"
+private const val REQ_NOTIF = 100
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,11 +48,8 @@ class MainActivity : ComponentActivity() {
         if (NativeBridge.isLoaded) {
             NativeBridge.nativeInit(File(filesDir, "nex.db").absolutePath)
         }
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100)
-        }
+        ServerService.ensureChannel(this)
+        askPermissionsAutomatically()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(Modifier.fillMaxSize()) {
@@ -55,6 +57,35 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Izin notifikasi dulu, lalu izin baterai, tanpa perlu tombol. */
+    private fun askPermissionsAutomatically() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
+        } else {
+            askBatteryExemption()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIF) askBatteryExemption()
+    }
+
+    /** Menampilkan dialog sistem "Izinkan" untuk tidak dibatasi baterai, sampai diizinkan. */
+    private fun askBatteryExemption() {
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return
+        startActivity(
+            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+        )
     }
 }
 

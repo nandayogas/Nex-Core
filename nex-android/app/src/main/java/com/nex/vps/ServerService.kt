@@ -23,7 +23,7 @@ class ServerService : Service() {
         if (NativeBridge.isLoaded) {
             NativeBridge.nativeInit(File(filesDir, "nex.db").absolutePath)
         }
-        createChannel()
+        ensureChannel(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -100,18 +100,6 @@ class ServerService : Service() {
             .setOnlyAlertOnce(true)
             .build()
 
-    private fun createChannel() {
-        val nm = getSystemService(NotificationManager::class.java)
-        // Kanal lama dengan importance LOW tidak bisa dinaikkan, jadi dihapus dan dibuat ulang.
-        nm.deleteNotificationChannel(LEGACY_CHANNEL_ID)
-        val channel = NotificationChannel(
-            CHANNEL_ID, "Server NEX VPS", NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Notifikasi saat server NEX VPS berjalan"
-        }
-        nm.createNotificationChannel(channel)
-    }
-
     companion object {
         const val ACTION_START = "com.nex.vps.START"
         const val ACTION_STOP = "com.nex.vps.STOP"
@@ -124,6 +112,19 @@ class ServerService : Service() {
         /** Diisi oleh service, dibaca panel diagnosis. */
         @Volatile var running: Boolean = false
         @Volatile var lastServiceError: String? = null
+
+        /** Membuat kanal notifikasi, dipanggil juga saat aplikasi dibuka agar terlihat di diagnosis. */
+        fun ensureChannel(context: Context) {
+            val nm = context.getSystemService(NotificationManager::class.java)
+            // Kanal lama dengan importance LOW tidak bisa dinaikkan, jadi dihapus dan dibuat ulang.
+            nm.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+            val channel = NotificationChannel(
+                CHANNEL_ID, "Server NEX VPS", NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Notifikasi saat server NEX VPS berjalan"
+            }
+            nm.createNotificationChannel(channel)
+        }
 
         fun start(context: Context, bind: String) {
             val intent = Intent(context, ServerService::class.java)
