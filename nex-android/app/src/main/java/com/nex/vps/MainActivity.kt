@@ -25,7 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
+import com.nex.vps.ui.theme.NexTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
         ServerService.ensureChannel(this)
         askPermissionsAutomatically()
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            NexTheme {
                 Surface(Modifier.fillMaxSize()) {
                     ServerScreen()
                 }
