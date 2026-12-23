@@ -290,22 +290,154 @@ impl Storage {
 
     /// Total ukuran semua file di dalam root (symlink tidak dihitung).
     pub fn usage_bytes(&self) -> Result<u64, StorageError> {
-        let mut total = 0u64;
-        let mut stack = vec![self.root.clone()];
+        tree_bytes(&self.root)
+    }
+
+    /// Mencari nama yang mengandung `query` (tanpa membedakan huruf besar kecil) di bawah `rel`.
+    /// Pencarian dibatasi jumlah hasil dan jumlah entri yang dibaca, supaya tetap ringan di HP.
+    pub fn search(&self, rel: &str, query: &str, limit: usize) -> Result<Vec<SearchHit>, StorageError> {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return Err(StorageError::InvalidPath);
+        }
+        let start = self.resolve(rel)?;
+        if !start.exists() {
+            return Err(StorageError::NotFound);
+        }
+        if !start.is_dir() {
+            return Err(StorageError::NotDirectory);
+        }
+        let limit = limit.clamp(1, SEARCH_MAX_HITS);
+
+        let mut hits = Vec::new();
+        let mut stack = vec![start];
+        let mut visited = 0usize;
         while let Some(dir) = stack.pop() {
-            for entry in fs::read_dir(&dir).map_err(io_err)? {
-                let entry = entry.map_err(io_err)?;
-                let meta = entry.metadata().map_err(io_err)?;
+            // Folder yang tidak bisa dibaca dilewati, tidak menggagalkan seluruh pencarian.
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries {
+                let Ok(entry) = entry else { continue };
+                visited += 1;
+                if visited > SEARCH_MAX_VISITED || hits.len() >= limit {
+                    return Ok(hits);
+                }
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.ends_with(PART_SUFFIX) {
+                    continue;
+                }
+                let Ok(meta) = entry.metadata() else { continue };
                 if meta.file_type().is_symlink() {
                     continue;
                 }
-                if meta.is_dir() {
-                    stack.push(entry.path());
-                } else {
-                    total += meta.len();
+                let path = entry.path();
+                let is_dir = meta.is_dir();
+                if is_dir {
+                    stack.push(path.clone());
+                }
+                if name.to_lowercase().contains(&needle) {
+                    hits.push(SearchHit {
+                        path: rel_string(&self.root, &path),
+                        name,
+                        kind: if is_dir { "dir" } else { "file" },
+                        size: if is_dir { 0 } else { meta.len() },
+                    });
                 }
             }
         }
-        Ok(total)
+        Ok(hits)
     }
+
+    /// Ukuran tiap entri langsung di dalam `rel`, dihitung rekursif untuk folder.
+    /// Diurutkan dari yang terbesar.
+    pub fn analytics(&self, rel: &str) -> Result<Vec<UsageEntry>, StorageError> {
+        let dir = self.resolve(rel)?;
+        if !dir.exists() {
+            return Err(StorageError::NotFound);
+        }
+        if !dir.is_dir() {
+            return Err(StorageError::NotDirectory);
+        }
+        let mut out = Vec::new();
+        for entry in fs::read_dir(&dir).map_err(io_err)? {
+            let entry = entry.map_err(io_err)?;
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.ends_with(PART_SUFFIX) {
+                continue;
+            }
+            let meta = entry.metadata().map_err(io_err)?;
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            let (kind, bytes) = if meta.is_dir() {
+                ("dir", tree_bytes(&entry.path())?)
+            } else {
+                ("file", meta.len())
+            };
+            out.push(UsageEntry { name, kind, bytes });
+        }
+        out.sort_by(|a, b| {
+            b.bytes
+                .cmp(&a.bytes)
+                .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        Ok(out)
+    }
+}
+
+/// Jumlah entri maksimal yang dibaca satu pencarian.
+const SEARCH_MAX_VISITED: usize = 20_000;
+/// Jumlah hasil maksimal satu pencarian.
+pub const SEARCH_MAX_HITS: usize = 200;
+
+/// Satu hasil pencarian nama.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SearchHit {
+    /// Path relatif dari root, dipisah dengan `/`.
+    pub path: String,
+    pub name: String,
+    pub kind: &'static str,
+    pub size: u64,
+}
+
+/// Ukuran satu entri untuk analitik storage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UsageEntry {
+    pub name: String,
+    pub kind: &'static str,
+    pub bytes: u64,
+}
+
+/// Path relatif dari root dengan pemisah `/`. Kosong jika `abs` bukan di dalam root.
+fn rel_string(root: &Path, abs: &Path) -> String {
+    abs.strip_prefix(root)
+        .map(|p| {
+            p.components()
+                .map(|c| c.as_os_str().to_string_lossy().to_string())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .unwrap_or_default()
+}
+
+/// Total ukuran file di bawah `dir`, tanpa mengikuti symlink.
+fn tree_bytes(dir: &Path) -> Result<u64, StorageError> {
+    let mut total = 0u64;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        for entry in fs::read_dir(&current).map_err(io_err)? {
+            let entry = entry.map_err(io_err)?;
+            let meta = entry.metadata().map_err(io_err)?;
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                stack.push(entry.path());
+            } else {
+                total += meta.len();
+            }
+        }
+    }
+    Ok(total)
 }

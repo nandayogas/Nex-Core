@@ -39,6 +39,7 @@ Sesuai PRD, fase dikerjakan berurutan. Status di bawah sesuai isi kode saat ini.
 - Situs yang di-host berjalan di sandbox, jadi tidak bisa memakai `localStorage` atau cookie milik server.
 
 - Fase 2, dashboard: CPU, RAM tersedia, tekanan, suhu, dan baterai dari engine. Data juga ada di `GET /api/dashboard/metrics` bersama riwayat 2 menit terakhir (di memori). Dashboard web menampilkan kartu ini dan grafik riwayat CPU. Suhu dan baterai hanya terisi jika sysfs bisa dibaca.
+- Fase 3, backend storage: pencarian nama (`GET /api/storage/search`), analitik ukuran per folder (`GET /api/storage/analytics`), pindah file atau folder (`POST /api/storage/move`). Link sharing sekarang disimpan di database dan tetap ada setelah server berhenti. Link hanya untuk membaca, dan token hanya disimpan dalam bentuk hash.
 - Fase 8, sebagian: kebijakan daya (`PowerPolicy`) dan pembacaan RAM/CPU untuk penjaga tekanan memori di engine. Build ini tidak diuji di perangkat untuk CPU, karena `/proc/stat` bisa tidak terbaca dari sandbox aplikasi.
 - Fase 9, sebagian: backup terenkripsi (ekspor dan impor, dilindungi password) di Settings > Backup dan pemulihan.
 

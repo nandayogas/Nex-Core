@@ -130,6 +130,7 @@ impl ServerEngine {
             services,
         );
         engine.kv = Arc::new(KvStore::open(path)?);
+        engine.shares = Arc::new(crate::shares::ShareStore::open(path)?);
         engine.tls_dir = path.parent().unwrap_or(Path::new(".")).join("tls");
         Ok(engine)
     }

@@ -1323,6 +1323,75 @@ async fn clients_list(_auth: Authed, State(engine): State<ServerEngine>) -> Resp
     Json(json!({ "clients": engine.requests().clients(5 * 60 * 1000) })).into_response()
 }
 
+#[derive(Deserialize)]
+struct SearchQuery {
+    #[serde(default)]
+    path: String,
+    q: String,
+    #[serde(default = "default_search_limit")]
+    limit: usize,
+}
+
+fn default_search_limit() -> usize {
+    50
+}
+
+#[derive(Deserialize)]
+struct AnalyticsQuery {
+    #[serde(default)]
+    path: String,
+}
+
+/// `GET /api/storage/search?q=...&path=...&limit=...`: cari nama di bawah folder.
+async fn storage_search(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<SearchQuery>,
+) -> Response {
+    let query = q.q.clone();
+    let eng = engine.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        eng.storage().search(&q.path, &q.q, q.limit)
+    })
+    .await;
+    match result {
+        Ok(Ok(hits)) => Json(json!({ "query": query, "hits": hits })).into_response(),
+        Ok(Err(e)) => storage_error(e),
+        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "pencarian gagal"),
+    }
+}
+
+/// `GET /api/storage/analytics?path=...`: ukuran tiap isi folder, dari yang terbesar.
+async fn storage_analytics(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<AnalyticsQuery>,
+) -> Response {
+    let eng = engine.clone();
+    let path = q.path.clone();
+    let result = tokio::task::spawn_blocking(move || eng.storage().analytics(&path)).await;
+    match result {
+        Ok(Ok(items)) => {
+            let total: u64 = items.iter().map(|i| i.bytes).sum();
+            Json(json!({ "path": q.path, "total_bytes": total, "items": items })).into_response()
+        }
+        Ok(Err(e)) => storage_error(e),
+        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "analitik gagal"),
+    }
+}
+
+/// `POST /api/storage/move?from=...&to=...`: pindah file atau folder. Tujuan tidak boleh sudah ada.
+async fn storage_move(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<RenameQuery>,
+) -> Response {
+    match engine.storage().rename(&q.from, &q.to) {
+        Ok(()) => Json(json!({ "from": q.from, "to": q.to })).into_response(),
+        Err(e) => storage_error(e),
+    }
+}
+
 pub fn router(engine: ServerEngine) -> Router {
     Router::new()
         .route("/", get(dashboard))
@@ -1333,6 +1402,9 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/auth/logout", post(auth_logout))
         .route("/api/status", get(status))
         .route("/api/dashboard/metrics", get(dashboard_metrics))
+        .route("/api/storage/search", get(storage_search))
+        .route("/api/storage/analytics", get(storage_analytics))
+        .route("/api/storage/move", post(storage_move))
         .route("/api/logs", get(logs))
         .route("/api/files", get(files_list))
         .route("/api/storage", get(storage_usage))
