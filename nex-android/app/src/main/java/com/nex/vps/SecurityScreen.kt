@@ -1,5 +1,25 @@
 package com.nex.vps
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -119,7 +139,7 @@ fun SecurityScreen(base: String, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         TextButton(onClick = onBack) { Text("Kembali") }
-        Text("Security Center", color = NexColors.TextPrimary, style = MaterialTheme.typography.headlineMedium)
+        SecurityOverview(loggedIn = token != null, approvalRequired = data?.approvalRequired, httpsOn = Net.https)
         if (message.isNotEmpty()) Text(message, color = NexColors.Danger)
 
         HttpsSection()
@@ -247,5 +267,56 @@ private fun HttpsSection() {
             color = NexColors.TextSecondary
         )
         Net.fingerprint()?.let { Text(it, color = NexColors.TextSecondary, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+/** Kartu ringkasan keamanan. Setiap baris dihitung dari data nyata: sesi, persetujuan perangkat, dan HTTPS. */
+@Composable
+private fun SecurityOverview(loggedIn: Boolean, approvalRequired: Boolean?, httpsOn: Boolean) {
+    val approvalOn = approvalRequired == true
+    val allGood = loggedIn && approvalOn && httpsOn
+    val title = when {
+        !loggedIn -> "Masuk untuk memeriksa"
+        allGood -> "Keamanan Baik"
+        else -> "Perlu Perhatian"
+    }
+    val tint = if (allGood) NexColors.Online else NexColors.Folder
+    NexCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            NexIconView(NexIcon.SHIELD, tint, Modifier.size(56.dp))
+            Text(title, color = NexColors.TextPrimary, style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Dihitung dari pengaturan server saat ini.",
+                color = NexColors.TextSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        SecurityCheck("Login Protection", "Aktif", NexColors.Online)
+        SecurityCheck(
+            "Access Control",
+            when (approvalRequired) {
+                null -> "Belum diketahui"
+                true -> "Aktif"
+                false -> "Nonaktif"
+            },
+            if (approvalOn) NexColors.Online else NexColors.Folder
+        )
+        SecurityCheck(
+            "Enkripsi Data",
+            if (httpsOn) "Aktif" else "Nonaktif (HTTP)",
+            if (httpsOn) NexColors.Online else NexColors.Folder
+        )
+    }
+}
+
+@Composable
+private fun SecurityCheck(label: String, value: String, color: androidx.compose.ui.graphics.Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(label, color = NexColors.TextPrimary, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Text(value, color = color, style = MaterialTheme.typography.labelLarge)
     }
 }

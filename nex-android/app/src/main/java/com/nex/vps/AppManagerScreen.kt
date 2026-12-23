@@ -1,5 +1,24 @@
 package com.nex.vps
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -91,35 +110,31 @@ object ServiceApi {
 @Composable
 private fun ServiceRow(item: ServiceItem, busy: Boolean, onToggle: (Boolean) -> Unit) {
     val (statusText, statusColor) = when {
-        !item.enabled -> "NONAKTIF" to NexColors.Danger
-        item.running -> "RUNNING" to NexColors.Accent
-        else -> "STOPPED" to NexColors.TextSecondary
+        !item.enabled -> "Nonaktif" to NexColors.Danger
+        item.running -> "Running" to NexColors.Online
+        else -> "Stopped" to NexColors.TextSecondary
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(item.label, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                item.detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = NexColors.TextSecondary
-            )
-            Text(statusText, style = MaterialTheme.typography.labelSmall, color = statusColor)
-        }
-        if (item.toggleable) {
-            Switch(checked = item.enabled, enabled = !busy, onCheckedChange = onToggle)
-        } else {
-            Text(
-                "Selalu aktif",
-                style = MaterialTheme.typography.labelSmall,
-                color = NexColors.TextSecondary
-            )
+    val icon = when {
+        item.id.contains("file") -> NexIcon.FOLDER
+        item.id.contains("api") -> NexIcon.CODE
+        item.id.contains("db") || item.id.contains("data") -> NexIcon.SETTINGS
+        item.id.contains("web") || item.id.contains("site") -> NexIcon.NETWORK
+        else -> NexIcon.TOOLS
+    }
+    NexCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBubble(icon, NexColors.Primary)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(item.label, style = MaterialTheme.typography.titleMedium, color = NexColors.TextPrimary)
+                Text(statusText, style = MaterialTheme.typography.labelMedium, color = statusColor)
+                Text(item.detail, style = MaterialTheme.typography.bodySmall, color = NexColors.TextSecondary)
+            }
+            if (item.toggleable) {
+                Switch(checked = item.enabled, enabled = !busy, onCheckedChange = onToggle)
+            } else {
+                Text("Selalu aktif", style = MaterialTheme.typography.labelSmall, color = NexColors.TextSecondary)
+            }
         }
     }
 }
@@ -211,19 +226,15 @@ fun AppManagerScreen(base: String, onBack: () -> Unit) {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("App Manager", style = MaterialTheme.typography.headlineMedium)
+        NexAppBar(title = "App Manager", leading = NexIcon.BACK, onLeading = onBack)
         Text(
             "Mematikan layanan langsung berlaku. Web Server dan Database selalu aktif.",
             style = MaterialTheme.typography.bodySmall,
             color = NexColors.TextSecondary
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = onBack) { Text("Kembali") }
-            TextButton(onClick = { reloadKey += 1 }) { Text("Muat ulang") }
-        }
         if (busy) {
             Text("Memproses...", style = MaterialTheme.typography.bodySmall, color = NexColors.TextSecondary)
         }
@@ -231,7 +242,7 @@ fun AppManagerScreen(base: String, onBack: () -> Unit) {
 
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(services, key = { it.id }) { item ->
                 ServiceRow(
@@ -245,5 +256,10 @@ fun AppManagerScreen(base: String, onBack: () -> Unit) {
                 )
             }
         }
+        OutlinedButton(
+            onClick = { reloadKey += 1 },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Muat ulang layanan") }
     }
 }

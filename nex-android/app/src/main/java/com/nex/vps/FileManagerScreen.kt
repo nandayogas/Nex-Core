@@ -1,5 +1,18 @@
 package com.nex.vps
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.lazy.itemsIndexed
+
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
@@ -275,33 +288,24 @@ private fun EntryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surface)
+            .clip(RoundedCornerShape(14.dp))
+            .background(NexColors.Surface)
+            .border(1.dp, NexColors.Border, RoundedCornerShape(14.dp))
             .clickable(onClick = onOpen)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(
-                    if (entry.isDir) NexColors.Primary.copy(alpha = 0.30f)
-                    else NexColors.Accent.copy(alpha = 0.20f)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                if (entry.isDir) "DIR" else "FILE",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (entry.isDir) NexColors.PrimaryLight else NexColors.Accent
-            )
-        }
+        NexIconView(
+            if (entry.isDir) NexIcon.FOLDER else NexIcon.FILE,
+            if (entry.isDir) NexColors.Folder else NexColors.Accent,
+            Modifier.size(30.dp)
+        )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 entry.name,
                 style = MaterialTheme.typography.bodyLarge,
+                color = NexColors.TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -312,7 +316,15 @@ private fun EntryRow(
             )
         }
         Box {
-            TextButton(onClick = { menuOpen = true }) { Text("Aksi") }
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable { menuOpen = true },
+                contentAlignment = Alignment.Center
+            ) {
+                NexIconView(NexIcon.KEBAB, NexColors.TextSecondary, Modifier.size(20.dp))
+            }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
                     text = { Text("Ganti nama") },
@@ -342,6 +354,22 @@ private fun EntryRow(
                 )
             }
         }
+    }
+}
+
+/** Satu tombol di bilah aksi bawah: ikon di atas, label di bawah. */
+@Composable
+private fun FileAction(icon: NexIcon, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        NexIconView(icon, if (enabled) NexColors.PrimaryLight else NexColors.TextSecondary, Modifier.size(22.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = if (enabled) NexColors.TextPrimary else NexColors.TextSecondary)
     }
 }
 
@@ -640,20 +668,33 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("File Manager", style = MaterialTheme.typography.headlineMedium)
+        NexAppBar(title = "File Manager", leading = NexIcon.BACK, onLeading = onBack)
 
-        // Breadcrumb: tiap bagian bisa diklik untuk langsung kembali ke folder itu.
+        // Jalur folder. Bagian bisa diklik untuk langsung ke folder itu. Panah kiri naik satu folder.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .clip(RoundedCornerShape(12.dp))
+                .background(NexColors.Surface)
+                .border(1.dp, NexColors.Border, RoundedCornerShape(12.dp))
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (path.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable { path = path.substringBeforeLast('/', "") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    NexIconView(NexIcon.BACK, NexColors.TextSecondary, Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+            }
             Text(
                 "/",
                 style = MaterialTheme.typography.bodyLarge,
@@ -665,7 +706,7 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
                 Text(
                     part,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = if (i == parts.lastIndex) MaterialTheme.colorScheme.onSurface else NexColors.TextSecondary,
+                    color = if (i == parts.lastIndex) NexColors.TextPrimary else NexColors.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -679,18 +720,6 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = onBack) { Text("Kembali") }
-            TextButton(enabled = path.isNotEmpty(), onClick = { path = path.substringBeforeLast('/', "") }) {
-                Text("Atas")
-            }
-            TextButton(onClick = { reloadKey += 1 }) { Text("Muat ulang") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !busy, onClick = { showMkdir = true }) { Text("Buat folder") }
-            Button(enabled = !busy, onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Upload") }
-        }
-
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -698,12 +727,17 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        TextButton(onClick = { sortBySize = !sortBySize }) {
-            Text(if (sortBySize) "Urut: ukuran" else "Urut: nama")
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FILTER_LABELS.forEachIndexed { i, label ->
+                NexChip(label, selected = kind == i, onClick = { kind = i })
+            }
         }
-        TextButton(onClick = { kind = (kind + 1) % FILTER_LABELS.size }) {
-            Text("Filter: ${FILTER_LABELS[kind]}")
-        }
+
         val tokenNow = token
         shareTarget?.let { item ->
             if (tokenNow != null) {
@@ -721,7 +755,7 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
 
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (visible.isEmpty() && !busy && !loading && message == null) {
                 item { Text(if (query.isBlank()) "Folder kosong." else "Tidak ditemukan.", style = MaterialTheme.typography.bodyMedium, color = NexColors.TextSecondary) }
@@ -749,6 +783,22 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
                     }
                 )
             }
+        }
+
+        // Bilah aksi bawah: buat folder, upload, urutan, dan muat ulang.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(NexColors.Surface)
+                .border(1.dp, NexColors.Border, RoundedCornerShape(16.dp))
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            FileAction(NexIcon.FOLDER, "Buat folder", enabled = !busy) { showMkdir = true }
+            FileAction(NexIcon.UPLOAD, "Upload", enabled = !busy) { pickFile.launch(arrayOf("*/*")) }
+            FileAction(NexIcon.SORT, if (sortBySize) "Ukuran" else "Nama") { sortBySize = !sortBySize }
+            FileAction(NexIcon.KEBAB, "Muat ulang") { reloadKey += 1 }
         }
     }
 }

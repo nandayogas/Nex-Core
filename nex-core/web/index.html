@@ -7,43 +7,97 @@
 <style>
 :root {
   color-scheme: dark;
-  --bg:#0a0e1a; --surface:#121829; --border:#232b45; --row:#1b2238;
+  --bg:#0a0e1a; --side:#070a12; --surface:#121829; --border:#232b45; --row:#1b2238;
   --fg:#f1f5f9; --muted:#8b93a7; --primary:#7c3aed; --light:#a78bfa;
-  --ok:#22c55e; --err:#ef4444; --accent:#22d3ee;
+  --ok:#22c55e; --err:#ef4444; --accent:#22d3ee; --folder:#f5b942;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+html, body { height: 100%; }
 body {
-  margin: 0; min-height: 100vh; padding: 20px 16px 32px;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  background: var(--bg); color: var(--fg);
+  margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg); color: var(--fg); min-height: 100vh;
 }
-main { max-width: 880px; margin: 0 auto; }
-header.top { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
+
+/* Layout utama: sidebar di kiri, konten di kanan. Di layar sempit sidebar jadi bilah atas. */
+.shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+.side {
+  background: var(--side); border-right: 1px solid var(--border);
+  padding: 22px 16px; display: flex; flex-direction: column; gap: 18px;
+}
+.brand { display: flex; align-items: center; gap: 12px; }
 .logo {
-  width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center;
-  font-weight: 800; font-size: 1.25rem; color: #fff;
+  width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+  font-weight: 800; font-size: 1.1rem; color: #fff;
   background: linear-gradient(135deg, var(--primary), var(--accent));
+  box-shadow: 0 0 24px rgba(124,58,237,.45);
 }
-h1 { margin: 0; font-size: 1.4rem; letter-spacing: .02em; }
-.tag { margin: 2px 0 0; color: var(--muted); font-size: .9rem; }
+.brand h1 { margin: 0; font-size: 1.15rem; letter-spacing: .03em; }
+.brand p { margin: 2px 0 0; color: var(--muted); font-size: .72rem; line-height: 1.3; }
+.nav-item {
+  display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 12px;
+  background: rgba(124,58,237,.22); color: var(--light); font-weight: 600; font-size: .95rem;
+}
+.nav-item::before { content: ""; width: 8px; height: 8px; border-radius: 3px; background: var(--light); }
+.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+.side-foot .muted { font-size: .8rem; }
+
+.content { padding: 22px 26px 36px; min-width: 0; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+.topbar h2 { margin: 0; font-size: 1.5rem; }
+.topbar .sub { color: var(--muted); font-size: .9rem; margin-top: 2px; }
+
 .card {
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: 16px; padding: 18px; margin-bottom: 12px;
+  border-radius: 16px; padding: 18px;
 }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
 .card-title { color: var(--muted); font-size: .85rem; margin: 0 0 10px; }
-.row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; flex-wrap: wrap; }
+.grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.metric .label { color: var(--muted); font-size: .85rem; }
+.metric .value { font-size: 1.6rem; font-weight: 700; margin-top: 6px; word-break: break-all; }
+.metric .hint { color: var(--muted); font-size: .8rem; margin-top: 4px; }
+
+.hero {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap;
+  background: radial-gradient(ellipse at 70% 40%, rgba(124,58,237,.28), transparent 60%), var(--surface);
+}
+.hero-info { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.addr { font-family: ui-monospace, monospace; font-size: .95rem; word-break: break-all; color: var(--accent); }
+.rack { width: 210px; height: 110px; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+.rack div {
+  height: 30px; border-radius: 9px; position: relative;
+  background: linear-gradient(90deg, var(--primary), var(--accent));
+  box-shadow: 0 0 18px rgba(34,211,238,.18);
+}
+.rack div::before {
+  content: ""; position: absolute; left: 14px; top: 9px; width: 58px; height: 12px;
+  border-radius: 4px; background: #070a12;
+}
+.rack div::after {
+  content: ""; position: absolute; right: 14px; top: 11px; width: 8px; height: 8px;
+  border-radius: 50%; background: var(--ok);
+}
+.rack.off div::after { background: var(--muted); }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px;
+  border-radius: 999px; font-size: .85rem; font-weight: 600;
+  background: var(--row); color: var(--muted);
+}
+.pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.pill.running { background: rgba(34,197,94,.15); color: var(--ok); }
+.pill.error { background: rgba(239,68,68,.15); color: var(--err); }
+
+.row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+.row:last-child { border-bottom: 0; }
 .muted { color: var(--muted); }
 .err { color: var(--err); min-height: 1.2em; margin-top: 8px; font-size: .9rem; }
-.badge {
-  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
-  border-radius: 999px; font-size: .85rem; background: #1b2238; color: var(--muted);
+.logs {
+  font-family: ui-monospace, monospace; font-size: .82rem; line-height: 1.6;
+  max-height: 340px; overflow: auto; white-space: pre-wrap; color: var(--muted);
 }
-.badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.badge.running { background: rgba(34,197,94,.15); color: var(--ok); }
-.badge.error { background: rgba(239,68,68,.15); color: var(--err); }
-.addr { font-family: ui-monospace, monospace; font-size: .95rem; word-break: break-all; }
+
 button {
   background: linear-gradient(135deg, var(--primary), #6821ea); color: #fff; border: 0;
   border-radius: 12px; padding: 11px 18px; font-size: 1rem; cursor: pointer; margin-top: 6px;
@@ -54,59 +108,115 @@ input {
   width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--border);
   background: #0d1220; color: var(--fg); font-size: 1rem; margin: 6px 0;
 }
-.auth { max-width: 420px; margin: 40px auto 0; }
-.logs {
-  font-family: ui-monospace, monospace; font-size: .85rem; line-height: 1.5;
-  max-height: 420px; overflow: auto; white-space: pre-wrap; color: var(--muted);
+
+/* Layar masuk dan buat admin */
+.auth-wrap { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.auth { width: 100%; max-width: 400px; }
+.auth .brand { justify-content: center; margin-bottom: 18px; }
+
+@media (max-width: 760px) {
+  .shell { grid-template-columns: 1fr; }
+  .side { flex-direction: row; align-items: center; padding: 12px 14px; border-right: 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .brand p { display: none; }
+  .nav-item { padding: 8px 10px; }
+  .side-foot { margin-top: 0; margin-left: auto; flex-direction: row; align-items: center; }
+  .side-foot .muted { display: none; }
+  .content { padding: 16px; }
+  .rack { width: 150px; }
 }
 </style>
 </head>
 <body>
-<main>
-<header class="top">
-  <div class="logo">N</div>
-  <div>
-    <h1>NEX VPS</h1>
-    <p class="tag">Your Android. Your Private Infrastructure.</p>
+
+<section id="setup" class="auth-wrap" hidden>
+  <div class="card auth">
+    <div class="brand"><div class="logo">N</div><div><h1>NEX VPS</h1><p>Your Android. Your Private Infrastructure.</p></div></div>
+    <p class="card-title">Buat password admin (minimal 8 karakter)</p>
+    <input id="setup-pw" type="password" placeholder="Password" autocomplete="new-password">
+    <input id="setup-pw2" type="password" placeholder="Ulangi password" autocomplete="new-password">
+    <button id="setup-btn">Buat admin</button>
+    <div id="setup-err" class="err"></div>
   </div>
-</header>
-
-<section id="setup" class="card auth" hidden>
-  <p class="card-title">Buat password admin (minimal 8 karakter)</p>
-  <input id="setup-pw" type="password" placeholder="Password" autocomplete="new-password">
-  <input id="setup-pw2" type="password" placeholder="Ulangi password" autocomplete="new-password">
-  <button id="setup-btn">Buat admin</button>
-  <div id="setup-err" class="err"></div>
 </section>
 
-<section id="login" class="card auth" hidden>
-  <p class="card-title">Masuk ke dashboard admin</p>
-  <input id="login-pw" type="password" placeholder="Password admin" autocomplete="current-password">
-  <button id="login-btn">Masuk</button>
-  <div id="login-err" class="err"></div>
+<section id="login" class="auth-wrap" hidden>
+  <div class="card auth">
+    <div class="brand"><div class="logo">N</div><div><h1>NEX VPS</h1><p>Your Android. Your Private Infrastructure.</p></div></div>
+    <p class="card-title">Masuk ke dashboard admin</p>
+    <input id="login-pw" type="password" placeholder="Password admin" autocomplete="current-password">
+    <button id="login-btn">Masuk</button>
+    <div id="login-err" class="err"></div>
+  </div>
 </section>
 
-<section id="dash" hidden>
-  <div class="grid">
-    <div class="card">
-      <p class="card-title">Status server</p>
-      <div class="row"><span id="state" class="badge">-</span></div>
-      <div class="row"><span class="muted">Alamat</span><span id="addr" class="addr">-</span></div>
-      <div class="row"><span class="muted">Error terakhir</span><span id="lasterr" class="muted">-</span></div>
+<div id="dash" class="shell" hidden>
+  <aside class="side">
+    <div class="brand">
+      <div class="logo">N</div>
+      <div><h1>NEX VPS</h1><p>Your Android. Your Private Infrastructure.</p></div>
     </div>
-    <div class="card">
-      <p class="card-title">Sesi</p>
-      <p class="muted" style="margin:0 0 6px">Start dan Stop dilakukan dari aplikasi Android.</p>
+    <div class="nav-item">Dashboard</div>
+    <div class="side-foot">
+      <span id="conn" class="muted">Menghubungkan...</span>
       <button id="logout-btn" class="secondary">Keluar</button>
-      <p id="conn" class="muted" style="margin:10px 0 0;font-size:.85rem">Menghubungkan...</p>
     </div>
-  </div>
-  <div class="card">
-    <p class="card-title">Log terbaru</p>
-    <div id="logs" class="logs">(belum ada log)</div>
-  </div>
-</section>
-</main>
+  </aside>
+
+  <main class="content">
+    <div class="topbar">
+      <div>
+        <h2>Dashboard</h2>
+        <div class="sub">Status dan aktivitas server pribadi Anda</div>
+      </div>
+      <span id="state" class="pill">-</span>
+    </div>
+
+    <div class="grid4">
+      <div class="card metric">
+        <div class="label">Status server</div>
+        <div id="state-big" class="value">-</div>
+        <div class="hint">Diperbarui tiap 2 detik</div>
+      </div>
+      <div class="card metric">
+        <div class="label">Uptime</div>
+        <div id="uptime" class="value">—</div>
+        <div class="hint">sejak Start terakhir</div>
+      </div>
+      <div class="card metric">
+        <div class="label">Koneksi aktif</div>
+        <div id="clients" class="value">—</div>
+        <div class="hint">IP, 5 menit terakhir</div>
+      </div>
+      <div class="card metric">
+        <div class="label">Error terakhir</div>
+        <div id="lasterr-big" class="value" style="font-size:1rem">-</div>
+        <div class="hint">dari engine server</div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="card hero">
+        <div class="hero-info">
+          <p class="card-title" style="margin:0">Alamat server</p>
+          <span id="addr" class="addr">-</span>
+          <span class="muted">Start dan Stop dilakukan dari aplikasi Android.</span>
+        </div>
+        <div id="rack" class="rack off" aria-hidden="true"><div></div><div></div><div></div></div>
+      </div>
+      <div class="card">
+        <p class="card-title">Detail</p>
+        <div class="row"><span class="muted">Status</span><span id="state-row">-</span></div>
+        <div class="row"><span class="muted">Alamat</span><span id="addr-row" class="addr">-</span></div>
+        <div class="row"><span class="muted">Error terakhir</span><span id="lasterr" class="muted">-</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <p class="card-title">Aktivitas terbaru</p>
+      <div id="logs" class="logs">(belum ada log)</div>
+    </div>
+  </main>
+</div>
 
 <script>
 (() => {
@@ -116,6 +226,11 @@ input {
   };
   const setErr = (id, msg) => { $(id).textContent = msg || ''; };
   const fmtTime = (ms) => new Date(ms).toLocaleTimeString('id-ID');
+  const fmtUptime = (sec) => {
+    const s = Math.max(0, Math.floor(sec));
+    const pad = (n) => String(n).padStart(2, '0');
+    return pad(Math.floor(s / 3600)) + ':' + pad(Math.floor((s % 3600) / 60)) + ':' + pad(s % 60);
+  };
 
   let token = sessionStorage.getItem('nex_token');
   let ws = null;
@@ -166,10 +281,19 @@ input {
 
   function render(m) {
     const s = m.status;
+    const running = s.state === 'RUNNING';
+    const cls = 'pill ' + (running ? 'running' : s.state === 'ERROR' ? 'error' : '');
     $('state').textContent = s.state;
-    $('state').className = 'badge ' + (s.state === 'RUNNING' ? 'running' : s.state === 'ERROR' ? 'error' : '');
+    $('state').className = cls;
+    $('state-row').textContent = s.state;
+    $('state-big').textContent = s.state;
     $('addr').textContent = s.addr;
+    $('addr-row').textContent = s.addr;
     $('lasterr').textContent = s.last_error || '-';
+    $('lasterr-big').textContent = s.last_error ? 'Ada error' : 'Tidak ada';
+    $('uptime').textContent = typeof s.uptime_secs === 'number' ? fmtUptime(s.uptime_secs) : '—';
+    $('clients').textContent = typeof s.active_clients === 'number' ? String(s.active_clients) : '—';
+    $('rack').className = 'rack' + (running ? '' : ' off');
     const lines = (m.logs || []).slice().reverse()
       .map((e) => fmtTime(e.ts_ms) + '  ' + e.level + '  ' + e.message);
     $('logs').textContent = lines.length ? lines.join('\n') : '(belum ada log)';

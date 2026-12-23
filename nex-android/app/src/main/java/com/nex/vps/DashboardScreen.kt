@@ -1,7 +1,7 @@
 package com.nex.vps
 
-import androidx.compose.foundation.layout.*
 import android.net.TrafficStats
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -10,21 +10,27 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nex.vps.ui.theme.NexColors
 import kotlinx.coroutines.delay
 
+private const val NET_HISTORY = 30
+
 /**
- * Layout Dashboard sesuai sketsa. Hanya menampilkan data nyata:
- * - Status dan alamat dari engine.
- * - RAM, storage, dan jumlah core dari DeviceInfo.
- * - Log terbaru dari engine.
- * Nilai yang belum punya sumber data (CPU %, uptime, koneksi aktif) ditampilkan "—".
+ * Layout Dashboard mengikuti sketsa: hero status, uptime dan koneksi, grid metrik 2x2 dengan grafik,
+ * tombol Start/Stop/Restart, lalu aktivitas terbaru. Hanya menampilkan data nyata:
+ * - Status, alamat, uptime, dan koneksi aktif dari engine.
+ * - RAM, storage, dan jumlah core dari DeviceInfo. Riwayat RAM dikumpulkan dari sampel aplikasi.
+ * - Kecepatan jaringan dari TrafficStats.
+ * CPU persen tidak tersedia tanpa sumber data yang valid, jadi ditampilkan "—".
  */
 @Composable
 fun DashboardScreen(
@@ -35,6 +41,7 @@ fun DashboardScreen(
     logs: String,
     uptimeSecs: Long?,
     activeClients: Int?,
+    ramHistory: List<Double> = emptyList(),
     onStart: () -> Unit,
     onStop: () -> Unit,
     onRestart: () -> Unit,
@@ -44,27 +51,33 @@ fun DashboardScreen(
     val (label, color) = serverStateLabel(serverState)
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        NexCard {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    StatusPill(label, color)
+        NexCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ServerIllustration(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(150.dp),
+                    active = running,
+                )
+                StatusPill(label, color)
+                Text(
+                    address?.let { Net.url(it) } ?: "Belum berjalan",
+                    color = NexColors.TextSecondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                )
+                lastError?.let {
                     Text(
-                        address?.let { Net.url(it) } ?: "Belum berjalan",
-                        color = NexColors.TextSecondary,
-                        style = MaterialTheme.typography.bodyMedium,
+                        "Error terakhir: $it",
+                        color = NexColors.Danger,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
                     )
-                    lastError?.let {
-                        Text(
-                            "Error terakhir: $it",
-                            color = NexColors.Danger,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
                 }
-                ServerIllustration(Modifier.size(72.dp))
             }
         }
 
@@ -82,6 +95,7 @@ fun DashboardScreen(
                 Modifier.weight(1f),
             )
         }
+
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             MetricTile(
                 "CPU",
@@ -89,18 +103,22 @@ fun DashboardScreen(
                 device?.let { "${it.cpuCores} core" } ?: "belum tersedia",
                 Modifier.weight(1f),
             )
+            val usedRam = device?.let { it.totalRamGb - it.availRamGb }
             MetricTile(
                 "RAM",
-                device?.let { "%.1f GB".format(it.availRamGb) } ?: "—",
-                device?.let { "tersedia dari %.1f GB".format(it.totalRamGb) } ?: "",
+                usedRam?.let { "%.1f GB".format(it) } ?: "—",
+                device?.let { "dari %.1f GB".format(it.totalRamGb) } ?: "",
                 Modifier.weight(1f),
+                spark = ramHistory,
+                sparkMax = 1.0,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+            val usedStorage = device?.let { it.storageTotalGb - it.storageFreeGb }
             MetricTile(
                 "Storage",
-                device?.let { "%.1f GB".format(it.storageFreeGb) } ?: "—",
-                device?.let { "kosong dari %.1f GB".format(it.storageTotalGb) } ?: "",
+                usedStorage?.let { "%.1f GB".format(it) } ?: "—",
+                device?.let { "dari %.1f GB".format(it.storageTotalGb) } ?: "",
                 Modifier.weight(1f),
             )
             NetworkTile(Modifier.weight(1f))
@@ -114,13 +132,14 @@ fun DashboardScreen(
 
 /**
  * Kecepatan jaringan perangkat dari TrafficStats, dihitung dari selisih byte tiap 2 detik.
- * Angka ini untuk seluruh perangkat, bukan hanya aplikasi. Jika perangkat tidak mendukung
- * statistik ini (nilai -1), tile tetap menampilkan "belum tersedia".
+ * Angka ini untuk seluruh perangkat, bukan hanya aplikasi. Grafik menyimpan 30 sampel terakhir.
+ * Jika perangkat tidak mendukung statistik ini (nilai -1), tile tetap menampilkan "—".
  */
 @Composable
 private fun NetworkTile(modifier: Modifier) {
     var downRate by remember { mutableStateOf<Double?>(null) }
     var upRate by remember { mutableStateOf<Double?>(null) }
+    val history = remember { mutableStateListOf<Double>() }
 
     LaunchedEffect(Unit) {
         var lastRx = TrafficStats.getTotalRxBytes()
@@ -136,8 +155,11 @@ private fun NetworkTile(modifier: Modifier) {
                 downRate = null
                 upRate = null
             } else {
-                downRate = ((rx - lastRx) / seconds).coerceAtLeast(0.0)
+                val down = ((rx - lastRx) / seconds).coerceAtLeast(0.0)
+                downRate = down
                 upRate = ((tx - lastTx) / seconds).coerceAtLeast(0.0)
+                history.add(down)
+                if (history.size > NET_HISTORY) history.removeAt(0)
             }
             lastRx = rx
             lastTx = tx
@@ -152,6 +174,7 @@ private fun NetworkTile(modifier: Modifier) {
         value = if (down == null) "—" else "↓ ${formatRate(down)}",
         sub = if (up == null) "belum tersedia" else "↑ ${formatRate(up)} · perangkat",
         modifier = modifier,
+        spark = history.toList(),
     )
 }
 
@@ -162,12 +185,29 @@ private fun formatRate(bytesPerSec: Double): String = when {
 }
 
 @Composable
-private fun MetricTile(title: String, value: String, sub: String, modifier: Modifier) {
+private fun MetricTile(
+    title: String,
+    value: String,
+    sub: String,
+    modifier: Modifier,
+    spark: List<Double> = emptyList(),
+    sparkMax: Double? = null,
+) {
     NexCard(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, color = NexColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
         Text(value, color = NexColors.TextPrimary, style = MaterialTheme.typography.headlineSmall)
         if (sub.isNotEmpty()) {
             Text(sub, color = NexColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        }
+        if (spark.size >= 2) {
+            Sparkline(
+                values = spark,
+                color = NexColors.Accent,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp),
+                maxValue = sparkMax,
+            )
         }
     }
 }
