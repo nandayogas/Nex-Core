@@ -479,6 +479,12 @@ fun SettingsTab(device: DeviceInfo?, diag: Diagnostics?, logs: String, versionNa
         }
     }
 
+    SettingsRow(NexIcon.FILE, "Backup dan pemulihan", "Ekspor atau pulihkan data terenkripsi", open == "backup") {
+        open = if (open == "backup") null else "backup"
+    }
+    if (open == "backup") {
+        BackupSection()
+    }
     SettingsRow(NexIcon.HOME, "Tentang NEX VPS", "Versi $versionName", open == "about") {
         open = if (open == "about") null else "about"
     }

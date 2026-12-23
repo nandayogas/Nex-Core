@@ -135,3 +135,35 @@ pub fn logs_json() -> String {
         None => "[]".to_string(),
     }
 }
+
+/// Folder data aplikasi: tempat `nex.db`, `storage/`, dan `tls/` berada.
+fn data_dir() -> std::path::PathBuf {
+    let db = std::path::PathBuf::from(db_path());
+    match db.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => std::path::PathBuf::from("."),
+    }
+}
+
+/// `true` jika server sedang berjalan atau sedang dalam transisi.
+fn server_busy() -> bool {
+    let s = status_json();
+    s.contains("\"state\":\"RUNNING\"")
+        || s.contains("\"state\":\"STARTING\"")
+        || s.contains("\"state\":\"STOPPING\"")
+}
+
+/// Ekspor backup. Aman saat server aktif karena database disalin lewat snapshot.
+pub fn backup_export(dest: &str, password: &str) -> Result<(), String> {
+    crate::backup::export(&data_dir(), std::path::Path::new(dest), password)
+        .map_err(|e| e.to_string())
+}
+
+/// Pulihkan backup. Ditolak jika server masih berjalan, supaya data tidak diganti saat dipakai.
+pub fn backup_import(src: &str, password: &str) -> Result<(), String> {
+    if server_busy() {
+        return Err("hentikan server dulu sebelum memulihkan backup".to_string());
+    }
+    crate::backup::import(std::path::Path::new(src), &data_dir(), password)
+        .map_err(|e| e.to_string())
+}

@@ -26,4 +26,8 @@ object NativeBridge {
     external fun nativeStop(): Boolean
     external fun nativeStatus(): String
     external fun nativeLogs(): String
+    /** Mengembalikan "" jika berhasil, atau pesan error. */
+    external fun nativeBackupExport(dest: String, password: String): String
+    /** Mengembalikan "" jika berhasil, atau pesan error. Ditolak jika server masih berjalan. */
+    external fun nativeBackupImport(src: String, password: String): String
 }
