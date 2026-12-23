@@ -411,6 +411,21 @@ struct ShareRevoke {
     id: u64,
 }
 
+/// Endpoint kustom: nilai JSON dari koleksi `endpoints`, dipilih lewat nama.
+async fn custom_endpoint(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    axum::extract::Path(name): axum::extract::Path<String>,
+) -> Response {
+    match engine.kv().items("endpoints") {
+        Ok(items) => match items.into_iter().find(|i| i.key == name) {
+            Some(item) => Json(item.value).into_response(),
+            None => error_response(StatusCode::NOT_FOUND, "endpoint tidak ditemukan"),
+        },
+        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "database gagal dibaca"),
+    }
+}
+
 async fn shares_create(
     _auth: Authed,
     State(engine): State<ServerEngine>,
@@ -1186,6 +1201,7 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/shares", get(shares_list).post(shares_create))
         .route("/api/shares/revoke", post(shares_revoke))
         .route("/s/:token", get(share_download))
+        .route("/api/custom/:name", get(custom_endpoint))
         .route("/api/sites", get(sites_list).post(sites_create))
         .route("/api/sites/logs", get(sites_logs))
         .route("/api/sites/toggle", post(sites_toggle))
