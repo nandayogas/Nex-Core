@@ -64,6 +64,11 @@ Dokumen ini dibuat dari audit read-only repo. Status diperbarui setiap fase sele
 - `shares.rs`: link disimpan di SQLite (tabel `storage_shares`, migrasi aditif). Token disimpan sebagai hash SHA-256. Hanya mode baca.
 - `http/mod.rs`: route baru `GET /api/storage/search`, `GET /api/storage/analytics`, `POST /api/storage/move`. Pindah memakai `rename` yang sudah ada.
 - `tests/phase3.rs`: tes search, analitik, pindah, dan link yang bertahan setelah database dibuka ulang.
+- `tests/storage_http.rs`: tes HTTP ketiga route baru (port 18190): wajib login, path di luar root ditolak, urut analitik, pindah tanpa menimpa (409).
+- Analitik dibatasi 500 entri teratas (`ANALYTICS_MAX_ENTRIES`). Total tetap mencakup semua entri, dan respons memuat `truncated`.
+- Penghitungan ukuran folder besar masih tanpa batas waktu. Perlu diuji di HP dengan banyak file.
+- Android (kode ditulis, belum dikompilasi dan belum diuji di perangkat): `StorageTools.kt` berisi `StorageApi` (search, analytics, move), `AnalyticsDialog`, dan `SearchHitRow`. `FileManagerScreen.kt`: chip "Semua subfolder" memakai pencarian server (debounce 350 ms), tombol Analitik di bilah bawah, dan pindah memakai `/api/storage/move`.
+- Storage eksternal: upload dari kartu SD atau flashdisk lewat pemilih berkas sistem (Storage Access Framework, `OpenDocument`) sudah berjalan. Belum ada folder SAF yang dipasang permanen, dan akses LAN ke storage eksternal ditunda.
 - Belum dikerjakan: tombol pindah dan panel analitik di Android, pencarian di Android memakai endpoint baru, dan storage eksternal lewat SAF.
 
 ### Fase 4, Photo Backup dan Recovery (backend diterapkan, Android belum)

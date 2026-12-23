@@ -350,8 +350,14 @@ impl Storage {
     }
 
     /// Ukuran tiap entri langsung di dalam `rel`, dihitung rekursif untuk folder.
-    /// Diurutkan dari yang terbesar.
+    /// Diurutkan dari yang terbesar. Dibatasi `ANALYTICS_MAX_ENTRIES` entri teratas.
     pub fn analytics(&self, rel: &str) -> Result<Vec<UsageEntry>, StorageError> {
+        Ok(self.analytics_report(rel)?.items)
+    }
+
+    /// Sama seperti `analytics`, tapi juga mengembalikan total seluruh isi `rel`
+    /// (termasuk entri yang terpotong batas) dan penanda apakah daftar terpotong.
+    pub fn analytics_report(&self, rel: &str) -> Result<AnalyticsReport, StorageError> {
         let dir = self.resolve(rel)?;
         if !dir.exists() {
             return Err(StorageError::NotFound);
@@ -382,8 +388,26 @@ impl Storage {
                 .cmp(&a.bytes)
                 .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
         });
-        Ok(out)
+        let total_bytes: u64 = out.iter().map(|e| e.bytes).sum();
+        let truncated = out.len() > ANALYTICS_MAX_ENTRIES;
+        out.truncate(ANALYTICS_MAX_ENTRIES);
+        Ok(AnalyticsReport {
+            items: out,
+            total_bytes,
+            truncated,
+        })
     }
+}
+
+/// Jumlah entri maksimal yang dikembalikan analitik satu folder.
+pub const ANALYTICS_MAX_ENTRIES: usize = 500;
+
+/// Hasil analitik satu folder. `total_bytes` mencakup semua entri, termasuk yang terpotong.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnalyticsReport {
+    pub items: Vec<UsageEntry>,
+    pub total_bytes: u64,
+    pub truncated: bool,
 }
 
 /// Jumlah entri maksimal yang dibaca satu pencarian.

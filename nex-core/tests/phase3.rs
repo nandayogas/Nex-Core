@@ -120,3 +120,21 @@ fn expired_share_is_removed_on_reopen() {
     drop(s);
     let _ = fs::remove_file(&db);
 }
+
+#[test]
+fn analytics_total_includes_entries_cut_by_limit() {
+    use nex_core::storage::ANALYTICS_MAX_ENTRIES;
+
+    let root = fresh_root("analytics-cap");
+    let storage = Storage::new(&root).unwrap();
+    let count = ANALYTICS_MAX_ENTRIES + 3;
+    for i in 0..count {
+        fs::write(root.join(format!("f{i:04}.bin")), vec![0u8; 1]).unwrap();
+    }
+
+    let report = storage.analytics_report("").unwrap();
+    assert_eq!(report.items.len(), ANALYTICS_MAX_ENTRIES);
+    assert!(report.truncated);
+    assert_eq!(report.total_bytes, count as u64);
+    let _ = fs::remove_dir_all(&root);
+}

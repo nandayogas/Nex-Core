@@ -65,6 +65,7 @@ import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -209,7 +210,7 @@ object FileApi {
 
 private fun joinPath(dir: String, name: String): String = if (dir.isEmpty()) name else "$dir/$name"
 
-private fun formatSize(b: Long): String = when {
+internal fun formatSize(b: Long): String = when {
     b < 1024 -> "$b B"
     b < 1024L * 1024 -> "${b / 1024} KB"
     b < 1024L * 1024 * 1024 -> "${b / (1024 * 1024)} MB"
@@ -403,6 +404,11 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
     var kind by remember { mutableStateOf(0) }
     var previewTarget by remember(path) { mutableStateOf<FileItem?>(null) }
     var shareTarget by remember(path) { mutableStateOf<FileItem?>(null) }
+    // Pencarian server: mencari nama di seluruh subfolder, bukan hanya folder yang dibuka.
+    var serverSearch by remember { mutableStateOf(false) }
+    var serverHits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var showAnalytics by remember { mutableStateOf(false) }
 
     // Semua request jaringan jalan di thread IO; hasil dan error dikembalikan ke UI.
     fun <T> call(work: () -> T, onOk: (T) -> Unit) {
@@ -474,6 +480,35 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
             message = e.message ?: "Terjadi kesalahan."
         }
         loading = false
+    }
+
+    // Debounce 350 ms: request baru dikirim setelah pengguna berhenti mengetik.
+    LaunchedEffect(serverSearch, query, path, token) {
+        val t = token ?: return@LaunchedEffect
+        if (!serverSearch || query.isBlank()) {
+            serverHits = emptyList()
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
+        delay(350)
+        try {
+            serverHits = withContext(Dispatchers.IO) { StorageApi.search(base, t, path, query.trim()) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            if (e.code == 401) {
+                token = null
+                message = "Sesi habis. Masuk lagi."
+            } else {
+                message = e.message
+            }
+        } catch (e: ConnectException) {
+            message = "Server belum berjalan. Tekan Start dulu."
+        } catch (e: Exception) {
+            message = e.message ?: "Pencarian gagal."
+        }
+        searching = false
     }
 
     val loaded = if (loadedFor == path to reloadKey) entries else emptyList()
@@ -608,7 +643,7 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
                     onClick = {
                         moveTarget = null
                         call({
-                            FileApi.rename(base, current, joinPath(path, target.name), joinPath(folder, target.name))
+                            StorageApi.move(base, current, joinPath(path, target.name), joinPath(folder, target.name))
                         }) { reloadKey += 1 }
                     }
                 ) { Text("Pindahkan") }
@@ -665,6 +700,10 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Batal") } }
         )
+    }
+
+    if (showAnalytics) {
+        AnalyticsDialog(base, current, path) { showAnalytics = false }
     }
 
     Column(
@@ -736,6 +775,7 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
             FILTER_LABELS.forEachIndexed { i, label ->
                 NexChip(label, selected = kind == i, onClick = { kind = i })
             }
+            NexChip("Semua subfolder", selected = serverSearch, onClick = { serverSearch = !serverSearch })
         }
 
         val tokenNow = token
@@ -757,6 +797,23 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (serverSearch) {
+                if (query.isBlank()) {
+                    item { Text("Ketik nama yang dicari.", style = MaterialTheme.typography.bodyMedium, color = NexColors.TextSecondary) }
+                } else if (searching) {
+                    item { Text("Mencari...", style = MaterialTheme.typography.bodyMedium, color = NexColors.TextSecondary) }
+                } else if (serverHits.isEmpty() && message == null) {
+                    item { Text("Tidak ditemukan di bawah folder ini.", style = MaterialTheme.typography.bodyMedium, color = NexColors.TextSecondary) }
+                }
+                items(serverHits) { hit ->
+                    SearchHitRow(hit) {
+                        // Folder dibuka langsung; berkas membuka folder tempat ia berada.
+                        path = if (hit.isDir) hit.path else hit.path.substringBeforeLast('/', "")
+                        serverSearch = false
+                        query = ""
+                    }
+                }
+            } else {
             if (visible.isEmpty() && !busy && !loading && message == null) {
                 item { Text(if (query.isBlank()) "Folder kosong." else "Tidak ditemukan.", style = MaterialTheme.typography.bodyMedium, color = NexColors.TextSecondary) }
             }
@@ -783,6 +840,7 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
                     }
                 )
             }
+            }
         }
 
         // Bilah aksi bawah: buat folder, upload, urutan, dan muat ulang.
@@ -798,6 +856,7 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
             FileAction(NexIcon.FOLDER, "Buat folder", enabled = !busy) { showMkdir = true }
             FileAction(NexIcon.UPLOAD, "Upload", enabled = !busy) { pickFile.launch(arrayOf("*/*")) }
             FileAction(NexIcon.SORT, if (sortBySize) "Ukuran" else "Nama") { sortBySize = !sortBySize }
+            FileAction(NexIcon.CLOUD, "Analitik", enabled = !busy) { showAnalytics = true }
             FileAction(NexIcon.KEBAB, "Muat ulang") { reloadKey += 1 }
         }
     }

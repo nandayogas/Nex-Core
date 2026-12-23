@@ -1,6 +1,6 @@
 # Rencana Fase 3: Advanced NAS dan Storage
 
-Status: backend diterapkan. Bagian Android (tombol pindah, panel analitik, SAF) belum dikerjakan.
+Status: backend dan kode Android sudah ditulis. Belum ada yang dikompilasi di sandbox. Perlu `cargo test`, build APK, dan uji di perangkat sebelum fase dianggap selesai. Keputusan 1 sampai 3 di bawah dipakai dengan usulan default, menunggu persetujuan pemilik.
 
 ## Yang sudah ada
 
@@ -26,7 +26,7 @@ Status: backend diterapkan. Bagian Android (tombol pindah, panel analitik, SAF) 
 - `src/storage/mod.rs`:
   - `search(rel, query, limit)`: cari nama secara rekursif, tanpa membedakan huruf besar kecil, dibatasi jumlah hasil dan kedalaman.
   - `move_item(from, to)`: pindah file atau folder. Pakai `rename` yang sudah ada. Tolak jika tujuan sudah ada.
-  - `analytics(rel)`: ukuran per folder anak, diurutkan dari terbesar. Batas jumlah entri.
+  - `analytics(rel)`: ukuran per folder anak, diurutkan dari terbesar, dibatasi 500 entri teratas. Total tetap mencakup semua entri.
   - Tes untuk setiap fungsi di `tests/storage.rs`.
 - `src/http/mod.rs`: route baru, route lama tidak diubah:
   - `GET /api/storage/search?q=&path=`

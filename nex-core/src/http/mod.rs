@@ -1379,12 +1379,15 @@ async fn storage_analytics(
 ) -> Response {
     let eng = engine.clone();
     let path = q.path.clone();
-    let result = tokio::task::spawn_blocking(move || eng.storage().analytics(&path)).await;
+    let result = tokio::task::spawn_blocking(move || eng.storage().analytics_report(&path)).await;
     match result {
-        Ok(Ok(items)) => {
-            let total: u64 = items.iter().map(|i| i.bytes).sum();
-            Json(json!({ "path": q.path, "total_bytes": total, "items": items })).into_response()
-        }
+        Ok(Ok(report)) => Json(json!({
+            "path": q.path,
+            "total_bytes": report.total_bytes,
+            "truncated": report.truncated,
+            "items": report.items,
+        }))
+        .into_response(),
         Ok(Err(e)) => storage_error(e),
         Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "analitik gagal"),
     }
