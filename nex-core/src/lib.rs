@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod backup;
 pub mod bridge;
 pub mod db;
 pub mod engine;
