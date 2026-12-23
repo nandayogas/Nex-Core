@@ -86,3 +86,12 @@ pub extern "system" fn Java_com_nex_vps_NativeBridge_nativeInitStorage<'local>(
     bridge::init_storage(&path);
     JNI_TRUE
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_nex_vps_NativeBridge_nativeSetTls<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    enabled: jboolean,
+) {
+    bridge::set_tls(enabled != JNI_FALSE);
+}

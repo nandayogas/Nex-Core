@@ -52,7 +52,7 @@ data class ServiceItem(
  */
 object ServiceApi {
     fun list(base: String, token: String): List<ServiceItem> {
-        val c = FileApi.conn("http://$base/api/services", "GET", token)
+        val c = FileApi.conn(Net.url(base, "/api/services"), "GET", token)
         try {
             if (c.responseCode !in 200..299) throw FileApi.errorOf(c)
             val arr = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("services")
@@ -73,7 +73,7 @@ object ServiceApi {
     }
 
     fun toggle(base: String, token: String, id: String, enabled: Boolean) {
-        val c = FileApi.conn("http://$base/api/services/toggle", "POST", token)
+        val c = FileApi.conn(Net.url(base, "/api/services/toggle"), "POST", token)
         try {
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")

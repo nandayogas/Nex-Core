@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.nex.vps.ui.theme.NexColors
@@ -42,7 +43,7 @@ private class SecurityData(
 )
 
 private fun secCall(base: String, token: String, method: String, path: String, body: JSONObject? = null): JSONObject {
-    val c = FileApi.conn("http://$base$path", method, token)
+    val c = FileApi.conn(Net.url(base, path), method, token)
     try {
         if (method == "POST") {
             c.doOutput = true
@@ -120,6 +121,8 @@ fun SecurityScreen(base: String, onBack: () -> Unit) {
         TextButton(onClick = onBack) { Text("Kembali") }
         Text("Security Center", color = NexColors.TextPrimary, style = MaterialTheme.typography.headlineMedium)
         if (message.isNotEmpty()) Text(message, color = NexColors.Danger)
+
+        HttpsSection()
 
         val current = token
         if (current == null) {
@@ -221,5 +224,28 @@ fun SecurityScreen(base: String, onBack: () -> Unit) {
         }
         }
         }
+    }
+}
+
+/** Saklar HTTPS dan sidik jari sertifikat untuk dicocokkan di perangkat lain. */
+@Composable
+private fun HttpsSection() {
+    val context = LocalContext.current
+    var wanted by remember { mutableStateOf(Net.wantsHttps(context)) }
+    NexCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("HTTPS (sertifikat sendiri)", color = NexColors.TextPrimary, modifier = Modifier.weight(1f))
+            Switch(checked = wanted, onCheckedChange = {
+                wanted = it
+                Net.setWantsHttps(context, it)
+            })
+        }
+        Text(
+            if (wanted != Net.https) "Restart server agar perubahan berlaku."
+            else if (wanted) "Browser akan memberi peringatan. Cocokkan sidik jari SHA-256 sebelum melanjutkan."
+            else "Koneksi belum dienkripsi.",
+            color = NexColors.TextSecondary
+        )
+        Net.fingerprint()?.let { Text(it, color = NexColors.TextSecondary, style = MaterialTheme.typography.bodySmall) }
     }
 }

@@ -50,7 +50,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.ConnectException
 import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +69,7 @@ object FileApi {
     fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
     internal fun conn(url: String, method: String, token: String?): HttpURLConnection {
-        val c = URL(url).openConnection() as HttpURLConnection
+        val c = Net.open(url)
         c.requestMethod = method
         c.connectTimeout = 5000
         c.readTimeout = 15000
@@ -93,7 +92,7 @@ object FileApi {
     }
 
     fun login(base: String, password: String): String {
-        val c = conn("http://$base/api/auth/login", "POST", null)
+        val c = conn(Net.url(base, "/api/auth/login"), "POST", null)
         try {
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
@@ -106,7 +105,7 @@ object FileApi {
     }
 
     fun list(base: String, token: String, path: String): List<FileItem> {
-        val c = conn("http://$base/api/files?path=${enc(path)}", "GET", token)
+        val c = conn(Net.url(base, "/api/files?path=${enc(path)}"), "GET", token)
         try {
             if (c.responseCode !in 200..299) throw errorOf(c)
             val arr = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("items")
@@ -132,19 +131,19 @@ object FileApi {
     }
 
     fun mkdir(base: String, token: String, path: String) {
-        postNoBody("http://$base/api/files/mkdir?path=${enc(path)}", token)
+        postNoBody(Net.url(base, "/api/files/mkdir?path=${enc(path)}"), token)
     }
 
     fun delete(base: String, token: String, path: String) {
-        postNoBody("http://$base/api/files/delete?path=${enc(path)}", token)
+        postNoBody(Net.url(base, "/api/files/delete?path=${enc(path)}"), token)
     }
 
     fun rename(base: String, token: String, from: String, to: String) {
-        postNoBody("http://$base/api/files/rename?from=${enc(from)}&to=${enc(to)}", token)
+        postNoBody(Net.url(base, "/api/files/rename?from=${enc(from)}&to=${enc(to)}"), token)
     }
 
     fun copy(base: String, token: String, from: String, to: String) {
-        postNoBody("http://$base/api/files/copy?from=${enc(from)}&to=${enc(to)}", token)
+        postNoBody(Net.url(base, "/api/files/copy?from=${enc(from)}&to=${enc(to)}"), token)
     }
 
     /**
@@ -159,7 +158,7 @@ object FileApi {
         open: () -> InputStream?,
         onSent: (Long) -> Unit = {},
     ) {
-        val c = conn("http://$base/api/files/upload?path=${enc(path)}", "POST", token)
+        val c = conn(Net.url(base, "/api/files/upload?path=${enc(path)}"), "POST", token)
         try {
             val input = open() ?: throw IOException("berkas tidak bisa dibuka")
             c.doOutput = true
@@ -219,13 +218,45 @@ private fun pickedSize(context: Context, uri: Uri): Long =
     } ?: -1L
 
 private fun startDownload(context: Context, base: String, token: String, path: String, name: String) {
-    val url = "http://$base/api/files/download?path=${FileApi.enc(path)}"
+    val url = Net.url(base, "/api/files/download?path=${FileApi.enc(path)}")
+    if (Net.https) {
+        downloadPinned(context.applicationContext, url, token, name)
+        return
+    }
     val request = DownloadManager.Request(Uri.parse(url))
         .addRequestHeader("Authorization", "Bearer $token")
         .setTitle(name)
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, name)
     context.getSystemService(DownloadManager::class.java).enqueue(request)
+}
+
+/** Unduhan HTTPS lewat koneksi aplikasi, karena DownloadManager menolak sertifikat sendiri. */
+private fun downloadPinned(context: Context, url: String, token: String, name: String) {
+    val main = android.os.Handler(android.os.Looper.getMainLooper())
+    fun toast(text: String) {
+        main.post { android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show() }
+    }
+    toast("Mengunduh $name...")
+    Thread {
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        val safeName = java.io.File(name).name
+        val part = java.io.File(dir, "$safeName.part")
+        try {
+            val c = FileApi.conn(url, "GET", token)
+            try {
+                if (c.responseCode != 200) throw FileApi.errorOf(c)
+                c.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
+            } finally {
+                c.disconnect()
+            }
+            if (!part.renameTo(java.io.File(dir, safeName))) throw IOException("gagal menyimpan berkas")
+            toast("Tersimpan: $safeName")
+        } catch (e: Exception) {
+            part.delete()
+            toast("Unduhan gagal: ${e.message}")
+        }
+    }.start()
 }
 
 /** Satu baris berkas atau folder. Tombol Aksi membuka menu ganti nama, hapus, dan unduh. */

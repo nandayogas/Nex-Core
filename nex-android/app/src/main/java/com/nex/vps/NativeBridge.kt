@@ -22,6 +22,7 @@ object NativeBridge {
 
     external fun nativeInit(dbPath: String): Boolean
     external fun nativeStart(bind: String): Boolean
+    external fun nativeSetTls(enabled: Boolean)
     external fun nativeStop(): Boolean
     external fun nativeStatus(): String
     external fun nativeLogs(): String

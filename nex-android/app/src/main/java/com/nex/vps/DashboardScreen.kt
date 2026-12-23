@@ -52,7 +52,7 @@ fun DashboardScreen(
                 ) {
                     StatusPill(label, color)
                     Text(
-                        address?.let { "http://$it" } ?: "Belum berjalan",
+                        address?.let { Net.url(it) } ?: "Belum berjalan",
                         color = NexColors.TextSecondary,
                         style = MaterialTheme.typography.bodyMedium,
                     )

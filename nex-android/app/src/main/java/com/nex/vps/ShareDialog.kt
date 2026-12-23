@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private fun createShare(base: String, token: String, path: String): String {
-    val c = FileApi.conn("http://$base/api/shares?path=${FileApi.enc(path)}", "POST", token)
+    val c = FileApi.conn(Net.url(base, "/api/shares?path=${FileApi.enc(path)}"), "POST", token)
     try {
         c.doOutput = true
         c.outputStream.close()
@@ -40,7 +40,7 @@ fun ShareDialog(base: String, token: String, path: String, name: String, onClose
                 createShare(base, token, path) to LanAddress.wifiIpv4()
             }
             val host = if (ip != null) "$ip:${base.substringAfterLast(':')}" else base
-            link = "http://$host$urlPath"
+            link = Net.url(host, urlPath)
             note = if (ip != null) {
                 "Berlaku 24 jam. Akses LAN harus aktif."
             } else {

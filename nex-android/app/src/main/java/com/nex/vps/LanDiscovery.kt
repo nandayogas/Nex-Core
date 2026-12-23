@@ -20,7 +20,7 @@ fun LanDiscovery(active: Boolean, port: Int) {
         val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
         val info = NsdServiceInfo().apply {
             serviceName = "NEX VPS"
-            serviceType = "_http._tcp."
+            serviceType = if (Net.https) "_https._tcp." else "_http._tcp."
             setPort(port)
         }
         val listener = object : NsdManager.RegistrationListener {

@@ -38,7 +38,6 @@ import com.nex.vps.ui.theme.NexColors
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
-import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,7 +56,7 @@ data class AccessItem(val ts: Long, val path: String, val status: Int, val ip: S
  */
 object SitesApi {
     private fun conn(url: String, method: String, token: String): HttpURLConnection {
-        val c = URL(url).openConnection() as HttpURLConnection
+        val c = Net.open(url)
         c.requestMethod = method
         c.connectTimeout = 5000
         c.readTimeout = 15000
@@ -92,7 +91,7 @@ object SitesApi {
     }
 
     fun list(base: String, token: String): List<SiteItem> {
-        val c = conn("http://$base/api/sites", "GET", token)
+        val c = conn(Net.url(base, "/api/sites"), "GET", token)
         try {
             if (c.responseCode !in 200..299) throw errorOf(c)
             val arr = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("sites")
@@ -106,25 +105,25 @@ object SitesApi {
     }
 
     fun create(base: String, token: String, name: String) {
-        postJson("http://$base/api/sites", token, JSONObject().put("name", name))
+        postJson(Net.url(base, "/api/sites"), token, JSONObject().put("name", name))
     }
 
     fun setActive(base: String, token: String, name: String, active: Boolean) {
         postJson(
-            "http://$base/api/sites/toggle",
+            Net.url(base, "/api/sites/toggle"),
             token,
             JSONObject().put("name", name).put("active", active)
         )
     }
 
     fun delete(base: String, token: String, name: String) {
-        postJson("http://$base/api/sites/delete", token, JSONObject().put("name", name))
+        postJson(Net.url(base, "/api/sites/delete"), token, JSONObject().put("name", name))
     }
 
     /** Hostname kosong berarti menghapus hostname situs. */
     fun setHost(base: String, token: String, name: String, hostname: String) {
         postJson(
-            "http://$base/api/sites/host",
+            Net.url(base, "/api/sites/host"),
             token,
             JSONObject().put("name", name).put("hostname", hostname)
         )
@@ -132,7 +131,7 @@ object SitesApi {
 
     /** Log akses situs, terbaru dulu, dari endpoint /api/sites/logs. */
     fun logs(base: String, token: String, name: String): List<AccessItem> {
-        val c = conn("http://$base/api/sites/logs?name=${FileApi.enc(name)}&limit=100", "GET", token)
+        val c = conn(Net.url(base, "/api/sites/logs?name=${FileApi.enc(name)}&limit=100"), "GET", token)
         try {
             if (c.responseCode !in 200..299) throw errorOf(c)
             val arr = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("logs")
@@ -360,7 +359,7 @@ fun WebHostingScreen(base: String, onBack: () -> Unit) {
         }
 
         Text(
-            "Server: http://$base",
+            "Server: ${Net.url(base)}",
             style = MaterialTheme.typography.bodySmall,
             color = NexColors.TextSecondary
         )
@@ -423,7 +422,7 @@ fun WebHostingScreen(base: String, onBack: () -> Unit) {
                         color = if (site.active) NexColors.Online else NexColors.TextSecondary
                     )
                     Text(
-                        "http://$base/sites/${site.name}/",
+                        Net.url(base, "/sites/${site.name}/"),
                         style = MaterialTheme.typography.bodySmall,
                         color = NexColors.TextSecondary
                     )

@@ -23,6 +23,7 @@ class ServerService : Service() {
         if (NativeBridge.isLoaded) {
             NativeBridge.nativeInit(File(filesDir, "nex.db").absolutePath)
         }
+        Net.init(this)
         ensureChannel(this)
     }
 
@@ -36,7 +37,10 @@ class ServerService : Service() {
                     return START_NOT_STICKY
                 }
                 Thread {
+                    val https = Net.wantsHttps(this)
+                    if (NativeBridge.isLoaded) NativeBridge.nativeSetTls(https)
                     val ok = NativeBridge.isLoaded && NativeBridge.nativeStart(bind)
+                    if (ok) Net.https = https
                     // Jika gagal dan server memang tidak berjalan, lepas notifikasi.
                     if (!ok && !isRunning()) {
                         stopForegroundCompat()

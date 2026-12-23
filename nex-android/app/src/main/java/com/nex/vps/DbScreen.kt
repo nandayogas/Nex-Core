@@ -30,7 +30,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 private fun dbCall(base: String, token: String, path: String, body: JSONObject? = null): JSONObject {
-    val c = FileApi.conn("http://$base$path", if (body == null) "GET" else "POST", token)
+    val c = FileApi.conn(Net.url(base, path), if (body == null) "GET" else "POST", token)
     try {
         if (body != null) {
             c.doOutput = true

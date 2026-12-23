@@ -16,6 +16,7 @@ static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static ENGINE: Mutex<Option<ServerEngine>> = Mutex::new(None);
 static DB_PATH: Mutex<Option<String>> = Mutex::new(None);
 static STORAGE_ROOT: Mutex<Option<String>> = Mutex::new(None);
+static TLS: Mutex<bool> = Mutex::new(false);
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -43,6 +44,11 @@ pub fn init_storage(root: &str) {
     *lock(&STORAGE_ROOT) = Some(root.to_string());
 }
 
+/// Dipanggil dari Android sebelum `start` untuk memilih HTTP atau HTTPS.
+pub fn set_tls(enabled: bool) {
+    *lock(&TLS) = enabled;
+}
+
 fn db_path() -> String {
     lock(&DB_PATH)
         .clone()
@@ -60,8 +66,9 @@ fn replace_engine(engine: ServerEngine) -> ServerEngine {
 }
 
 fn new_engine(addr: SocketAddr) -> Result<ServerEngine, String> {
-    let engine =
-        ServerEngine::with_db(addr, db_path()).map_err(|e| format!("gagal membuka database: {e}"))?;
+    let engine = ServerEngine::with_db(addr, db_path())
+        .map_err(|e| format!("gagal membuka database: {e}"))?
+        .with_tls(*lock(&TLS));
     match lock(&STORAGE_ROOT).clone() {
         Some(root) => engine
             .with_storage_root(root)
@@ -83,7 +90,7 @@ fn start_inner(bind: &str) -> Result<(), String> {
 
     runtime().block_on(async {
         let engine = match current() {
-            Some(e) if e.addr() == addr => e,
+            Some(e) if e.addr() == addr && e.tls_enabled() == *lock(&TLS) => e,
             Some(e) => {
                 if !matches!(e.state().await, ServerState::Stopped | ServerState::Error) {
                     return Err(format!("server sedang aktif di {}", e.addr()));

@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
         if (NativeBridge.isLoaded) {
             NativeBridge.nativeInit(File(filesDir, "nex.db").absolutePath)
         }
+        Net.init(this)
         ServerService.ensureChannel(this)
         askPermissionsAutomatically()
         setContent {
@@ -295,7 +296,7 @@ fun ServerScreen() {
                 )
                 NexTab.NETWORK -> NetworkTab(
                     lan = lan,
-                    lanAddress = if (lan) "http://${lanIp ?: "Wi-Fi belum terhubung"}:${port ?: "?"}" else null,
+                    lanAddress = if (lan) Net.url("${lanIp ?: "Wi-Fi belum terhubung"}:${port ?: "?"}") else null,
                     onLanChange = {
                         lan = it
                         prefs(context).edit().putBoolean(KEY_LAN, it).apply()

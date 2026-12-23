@@ -51,7 +51,7 @@ private fun loadPreview(base: String, token: String, path: String, item: FileIte
     if (item.size > (if (image) MAX_IMAGE_BYTES else MAX_TEXT_BYTES)) {
         return Preview(error = "File terlalu besar untuk preview. Unduh saja.")
     }
-    val c = FileApi.conn("http://$base/api/files/download?path=${FileApi.enc(path)}", "GET", token)
+    val c = FileApi.conn(Net.url(base, "/api/files/download?path=${FileApi.enc(path)}"), "GET", token)
     try {
         if (c.responseCode !in 200..299) throw FileApi.errorOf(c)
         val bytes = c.inputStream.use { it.readBytes() }

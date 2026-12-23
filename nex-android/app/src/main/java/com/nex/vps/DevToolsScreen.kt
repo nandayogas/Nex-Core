@@ -43,7 +43,7 @@ object DevApi {
 
     fun send(base: String, token: String, method: String, path: String, body: String?): Result {
         val start = System.currentTimeMillis()
-        val c = FileApi.conn("http://$base$path", method, token)
+        val c = FileApi.conn(Net.url(base, path), method, token)
         try {
             if (body != null) {
                 c.doOutput = true
