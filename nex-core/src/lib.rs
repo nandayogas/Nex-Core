@@ -9,5 +9,6 @@ pub mod kv;
 pub mod logs;
 pub mod requests;
 pub mod services;
+pub mod shares;
 pub mod sites;
 pub mod storage;

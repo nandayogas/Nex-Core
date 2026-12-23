@@ -403,6 +403,66 @@ async fn files_download(
         Ok(p) => p,
         Err(e) => return storage_error(e),
     };
+    send_file(path).await
+}
+
+#[derive(Deserialize)]
+struct ShareRevoke {
+    id: u64,
+}
+
+async fn shares_create(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<ListQuery>,
+) -> Response {
+    if let Err(e) = engine.storage().file_path(&q.path) {
+        return storage_error(e);
+    }
+    match engine.shares().create(&q.path, crate::shares::SHARE_TTL) {
+        Some(token) => Json(json!({
+            "url_path": format!("/s/{token}"),
+            "expires_in_secs": crate::shares::SHARE_TTL.as_secs(),
+        }))
+        .into_response(),
+        None => error_response(StatusCode::CONFLICT, "link aktif sudah penuh, cabut yang lama"),
+    }
+}
+
+async fn shares_list(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    Json(json!({ "shares": engine.shares().list() })).into_response()
+}
+
+async fn shares_revoke(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<ShareRevoke>,
+) -> Response {
+    if engine.shares().revoke(q.id) {
+        Json(json!({ "revoked": q.id })).into_response()
+    } else {
+        error_response(StatusCode::NOT_FOUND, "link tidak ditemukan")
+    }
+}
+
+/// Unduhan publik lewat link sementara; tanpa login, hanya satu file.
+async fn share_download(
+    State(engine): State<ServerEngine>,
+    axum::extract::Path(token): axum::extract::Path<String>,
+) -> Response {
+    if !engine.services().is_enabled(ServiceId::FileServer) {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "file server sedang nonaktif");
+    }
+    let Some(rel) = engine.shares().path_for(&token) else {
+        return error_response(StatusCode::NOT_FOUND, "link tidak berlaku");
+    };
+    match engine.storage().file_path(&rel) {
+        Ok(path) => send_file(path).await,
+        Err(e) => storage_error(e),
+    }
+}
+
+async fn send_file(path: std::path::PathBuf) -> Response {
     let file = match tokio::fs::File::open(&path).await {
         Ok(f) => f,
         Err(e) => return storage_error(StorageError::Io(e.to_string())),
@@ -665,7 +725,7 @@ async fn host_router(State(engine): State<ServerEngine>, req: Request, next: Nex
         .and_then(|v| v.to_str().ok())
         .map(|h| h.split(':').next().unwrap_or("").to_ascii_lowercase())
         .unwrap_or_default();
-    if host.is_empty() || path.starts_with("/api/") || path.starts_with("/sites/") {
+    if host.is_empty() || path.starts_with("/api/") || path.starts_with("/sites/") || path.starts_with("/s/") {
         return next.run(req).await;
     }
     let Ok(Some(site)) = engine.sites().site_for_host(&host) else {
@@ -1123,6 +1183,9 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/files/copy", post(files_copy))
         .route("/api/ws", get(ws_handler))
         .route("/sites/*rest", get(site_serve))
+        .route("/api/shares", get(shares_list).post(shares_create))
+        .route("/api/shares/revoke", post(shares_revoke))
+        .route("/s/:token", get(share_download))
         .route("/api/sites", get(sites_list).post(sites_create))
         .route("/api/sites/logs", get(sites_logs))
         .route("/api/sites/toggle", post(sites_toggle))

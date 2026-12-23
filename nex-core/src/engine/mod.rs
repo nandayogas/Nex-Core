@@ -60,6 +60,7 @@ pub struct ServerEngine {
     sites: Arc<SiteStore>,
     services: Arc<ServiceStore>,
     requests: Arc<RequestLog>,
+    shares: Arc<crate::shares::ShareStore>,
     kv: Arc<KvStore>,
     shutdown_tx: broadcast::Sender<()>,
 }
@@ -130,6 +131,7 @@ impl ServerEngine {
             sites: Arc::new(sites),
             services: Arc::new(services),
             requests: Arc::new(RequestLog::default()),
+            shares: Arc::default(),
             kv: Arc::new(KvStore::in_memory().expect("gagal membuat database in-memory")),
             shutdown_tx: broadcast::channel(4).0,
         }
@@ -170,6 +172,10 @@ impl ServerEngine {
     }
 
     /// Log request HTTP di memori.
+    pub fn shares(&self) -> &crate::shares::ShareStore {
+        &self.shares
+    }
+
     pub fn requests(&self) -> &RequestLog {
         &self.requests
     }
