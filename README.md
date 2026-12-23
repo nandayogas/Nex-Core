@@ -38,6 +38,7 @@ Sesuai PRD, fase dikerjakan berurutan. Status di bawah sesuai isi kode saat ini.
 - Setup admin hanya bisa dilakukan dari perangkat server (loopback atau IP bind).
 - Situs yang di-host berjalan di sandbox, jadi tidak bisa memakai `localStorage` atau cookie milik server.
 
+- Fase 2, dashboard: CPU, RAM tersedia, tekanan, suhu, dan baterai dari engine. Data juga ada di `GET /api/dashboard/metrics` bersama riwayat 2 menit terakhir (di memori). Dashboard web menampilkan kartu ini dan grafik riwayat CPU. Suhu dan baterai hanya terisi jika sysfs bisa dibaca.
 - Fase 8, sebagian: kebijakan daya (`PowerPolicy`) dan pembacaan RAM/CPU untuk penjaga tekanan memori di engine. Build ini tidak diuji di perangkat untuk CPU, karena `/proc/stat` bisa tidak terbaca dari sandbox aplikasi.
 - Fase 9, sebagian: backup terenkripsi (ekspor dan impor, dilindungi password) di Settings > Backup dan pemulihan.
 

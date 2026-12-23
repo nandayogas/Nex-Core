@@ -1,4 +1,10 @@
-use std::{net::SocketAddr, path::{Path, PathBuf}, sync::Arc, time::Duration};
+use std::{
+    collections::VecDeque,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use serde::Serialize;
 use tokio::{
@@ -42,7 +48,24 @@ pub struct StatusView {
     pub active_clients: Option<usize>,
     /// Kondisi RAM dan CPU nyata dari /proc; kolom kosong jika tidak bisa dibaca.
     pub resources: crate::monitor::Resources,
+    /// Baterai dan suhu nyata dari sysfs; kolom kosong jika tidak bisa dibaca.
+    pub power: crate::monitor::Power,
 }
+
+/// Satu titik riwayat metrik. Disimpan hanya di memori, hilang saat proses berhenti.
+#[derive(Debug, Clone, Serialize)]
+pub struct HistoryPoint {
+    pub ts_ms: u64,
+    pub cpu_percent: Option<f32>,
+    pub ram_available_mb: Option<u64>,
+    pub temp_c: Option<f32>,
+    pub battery_percent: Option<u8>,
+}
+
+/// Jumlah titik riwayat yang disimpan.
+const HISTORY_CAPACITY: usize = 60;
+/// Jarak minimum antar-titik, agar banyak klien WebSocket tidak mempercepat riwayat.
+const HISTORY_MIN_GAP_MS: u64 = 2000;
 
 struct Inner {
     state: ServerState,
@@ -69,6 +92,8 @@ pub struct ServerEngine {
     tls: bool,
     /// Folder tempat sertifikat HTTPS disimpan.
     tls_dir: PathBuf,
+    /// Riwayat metrik terbaru, di memori.
+    history: Arc<Mutex<VecDeque<HistoryPoint>>>,
 }
 
 const LOG_CAPACITY: usize = 500;
@@ -153,6 +178,7 @@ impl ServerEngine {
             shutdown_tx: broadcast::channel(4).0,
             tls: false,
             tls_dir: std::env::temp_dir().join("nex-tls-default"),
+            history: Arc::new(Mutex::new(VecDeque::with_capacity(HISTORY_CAPACITY))),
         }
     }
 
@@ -170,6 +196,9 @@ impl ServerEngine {
 
     pub async fn snapshot(&self) -> StatusView {
         let g = self.inner.read().await;
+        let resources = crate::monitor::sample();
+        let power = crate::monitor::sample_power();
+        self.record_history(&resources, &power);
         StatusView {
             active_clients: match g.state {
                 ServerState::Running => Some(self.requests.clients(5 * 60 * 1000).len()),
@@ -178,12 +207,47 @@ impl ServerEngine {
             state: g.state,
             addr: self.addr.to_string(),
             last_error: g.last_error.clone(),
-            resources: crate::monitor::sample(),
+            resources,
+            power,
             uptime_secs: match g.state {
                 ServerState::Running => g.started.map(|t| t.elapsed().as_secs()),
                 _ => None,
             },
         }
+    }
+
+    /// Menambah satu titik riwayat jika sudah lewat `HISTORY_MIN_GAP_MS` sejak titik terakhir.
+    fn record_history(&self, res: &crate::monitor::Resources, power: &crate::monitor::Power) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let mut h = self.history.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(last) = h.back() {
+            if now >= last.ts_ms && now - last.ts_ms < HISTORY_MIN_GAP_MS {
+                return;
+            }
+        }
+        if h.len() >= HISTORY_CAPACITY {
+            h.pop_front();
+        }
+        h.push_back(HistoryPoint {
+            ts_ms: now,
+            cpu_percent: res.cpu_percent,
+            ram_available_mb: res.ram_available_mb,
+            temp_c: power.temp_c,
+            battery_percent: power.battery_percent,
+        });
+    }
+
+    /// Riwayat metrik terbaru, urut dari lama ke baru.
+    pub fn history(&self) -> Vec<HistoryPoint> {
+        self.history
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .cloned()
+            .collect()
     }
 
     /// Database key-value untuk developer.

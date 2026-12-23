@@ -264,6 +264,25 @@ async fn status(_auth: Authed, State(engine): State<ServerEngine>) -> Json<Statu
     Json(engine.snapshot().await)
 }
 
+/// Isi dashboard: kondisi sekarang plus riwayat metrik terbaru.
+#[derive(Serialize)]
+struct DashboardMetrics {
+    current: StatusView,
+    history: Vec<crate::engine::HistoryPoint>,
+}
+
+/// `GET /api/dashboard/metrics`: kondisi sekarang dan riwayat, dari data nyata engine.
+async fn dashboard_metrics(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+) -> Json<DashboardMetrics> {
+    let current = engine.snapshot().await;
+    Json(DashboardMetrics {
+        current,
+        history: engine.history(),
+    })
+}
+
 /// Log server nyata dari buffer engine, urut dari lama ke baru.
 async fn logs(_auth: Authed, State(engine): State<ServerEngine>) -> Json<Vec<LogEntry>> {
     Json(engine.logs())
@@ -976,6 +995,7 @@ async fn api_docs(_auth: Authed) -> Json<serde_json::Value> {
             item("GET", "/api/health", "publik", "status hidup dan versi"),
             item("POST", "/api/auth/login", "publik", "body {\"password\":\"...\"}"),
             item("GET", "/api/status", "baca", "state engine"),
+            item("GET", "/api/dashboard/metrics", "baca", "kondisi dan riwayat metrik"),
             item("GET", "/api/logs", "baca", "log server"),
             item("GET", "/api/requests", "baca", "200 request terakhir"),
             item("GET", "/api/storage", "baca", "pemakaian penyimpanan"),
@@ -1312,6 +1332,7 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/auth/login", post(auth_login))
         .route("/api/auth/logout", post(auth_logout))
         .route("/api/status", get(status))
+        .route("/api/dashboard/metrics", get(dashboard_metrics))
         .route("/api/logs", get(logs))
         .route("/api/files", get(files_list))
         .route("/api/storage", get(storage_usage))

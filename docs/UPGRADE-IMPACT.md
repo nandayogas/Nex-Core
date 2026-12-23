@@ -42,6 +42,16 @@ Dokumen ini dibuat dari audit read-only repo. Status diperbarui setiap fase sele
 - Menambah dokumen ini dan memperbarui `README.md`.
 - Belum dikerjakan: sinkronisasi versi (`Cargo.toml` 0.11.1, Android 0.6.0), dan verifikasi fitur lama di perangkat.
 
-### Fase 2 sampai 12
+### Fase 2, Dashboard dan Adaptive Core (diterapkan, menunggu CI)
+
+- `monitor.rs`: pembacaan baterai (`/sys/class/power_supply`) dan suhu tertinggi (`/sys/class/thermal`), dengan tes parsing.
+- `engine/mod.rs`: `StatusView` punya field `power`. Riwayat metrik 60 titik di memori, dibatasi satu titik tiap 2 detik.
+- `http/mod.rs`: route baru `GET /api/dashboard/metrics`. Route lama tidak berubah.
+- `web/index.html`: kartu CPU, RAM, tekanan, suhu dan baterai, serta grafik riwayat CPU.
+- `tests/dashboard.rs`: tes auth dan riwayat.
+- Tidak diubah di tahap ini: kode Android. Pengiriman baterai dari Android lewat JNI masih rencana, karena sysfs mungkin tidak terbaca dari sandbox aplikasi.
+- Belum dikerjakan: pemeriksaan kesehatan service yang benar-benar menyentuh listener (status service masih dari state engine), dan tindakan adaptif.
+
+### Fase 3 sampai 12
 
 Belum dimulai. Menunggu persetujuan per fase.

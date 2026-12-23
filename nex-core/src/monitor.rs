@@ -2,7 +2,7 @@
 //! Sumber: /proc/meminfo dan /proc/stat. Jika file tidak bisa dibaca, nilainya kosong (None),
 //! bukan angka tiruan.
 
-use std::sync::Mutex;
+use std::{path::Path, sync::Mutex};
 
 use serde::Serialize;
 
@@ -29,11 +29,71 @@ pub struct Resources {
     pub pressure: Pressure,
 }
 
+/// Baterai dan suhu nyata dari sysfs. Kolom kosong jika Android tidak mengizinkan pembacaannya.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Power {
+    pub battery_percent: Option<u8>,
+    pub charging: Option<bool>,
+    /// Suhu tertinggi dari semua thermal zone, dalam derajat Celsius.
+    pub temp_c: Option<f32>,
+}
+
 /// Pembacaan /proc/stat sebelumnya, dipakai untuk menghitung persen CPU antar-pembacaan.
 static LAST_CPU: Mutex<Option<(u64, u64)>> = Mutex::new(None);
 
 fn read_file(path: &str) -> Option<String> {
     std::fs::read_to_string(path).ok()
+}
+
+fn read_path(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+
+/// Kapasitas baterai dalam persen, dari isi file `capacity`.
+pub fn parse_capacity(text: &str) -> Option<u8> {
+    let v: u8 = text.trim().parse().ok()?;
+    (v <= 100).then_some(v)
+}
+
+/// Status pengisian dari isi file `status` baterai.
+pub fn parse_charging(text: &str) -> Option<bool> {
+    match text.trim() {
+        "Charging" | "Full" => Some(true),
+        "Discharging" | "Not charging" => Some(false),
+        _ => None,
+    }
+}
+
+/// Suhu dalam millidegree Celsius (format sysfs) menjadi derajat Celsius.
+pub fn parse_temp_millic(text: &str) -> Option<f32> {
+    let v: i64 = text.trim().parse().ok()?;
+    let c = v as f32 / 1000.0;
+    (-40.0..=150.0).contains(&c).then_some(c)
+}
+
+/// Membaca baterai dari /sys/class/power_supply dan suhu tertinggi dari /sys/class/thermal.
+pub fn sample_power() -> Power {
+    let mut p = Power::default();
+    if let Ok(dir) = std::fs::read_dir("/sys/class/power_supply") {
+        for entry in dir.flatten() {
+            let path = entry.path();
+            let is_battery = read_path(&path.join("type")).map_or(false, |t| t.trim() == "Battery");
+            if !is_battery || p.battery_percent.is_some() {
+                continue;
+            }
+            p.battery_percent = read_path(&path.join("capacity")).and_then(|t| parse_capacity(&t));
+            p.charging = read_path(&path.join("status")).and_then(|t| parse_charging(&t));
+        }
+    }
+    p.temp_c = std::fs::read_dir("/sys/class/thermal")
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("thermal_zone"))
+        .filter_map(|e| read_path(&e.path().join("temp")).and_then(|t| parse_temp_millic(&t)))
+        .fold(None, |max: Option<f32>, t| Some(max.map_or(t, |m| m.max(t))));
+    p
 }
 
 /// Parse /proc/meminfo. Mengembalikan (total_kb, available_kb).
@@ -158,5 +218,29 @@ mod tests {
         assert_eq!(classify(Some(100), Some(4), None), Pressure::Critical);
         assert_eq!(classify(Some(100), Some(50), Some(96.0)), Pressure::Critical);
         assert_eq!(classify(None, None, None), Pressure::Normal);
+    }
+
+    #[test]
+    fn parses_capacity_within_range() {
+        assert_eq!(parse_capacity("87\n"), Some(87));
+        assert_eq!(parse_capacity("100"), Some(100));
+        assert_eq!(parse_capacity("101"), None);
+        assert_eq!(parse_capacity("abc"), None);
+    }
+
+    #[test]
+    fn parses_charging_status() {
+        assert_eq!(parse_charging("Charging\n"), Some(true));
+        assert_eq!(parse_charging("Full"), Some(true));
+        assert_eq!(parse_charging("Discharging"), Some(false));
+        assert_eq!(parse_charging("Unknown"), None);
+    }
+
+    #[test]
+    fn parses_millidegree_temperature() {
+        assert_eq!(parse_temp_millic("38500\n"), Some(38.5));
+        assert_eq!(parse_temp_millic("-1000"), Some(-1.0));
+        assert_eq!(parse_temp_millic("999999"), None);
+        assert_eq!(parse_temp_millic("x"), None);
     }
 }
