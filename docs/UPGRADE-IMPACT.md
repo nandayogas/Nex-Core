@@ -77,7 +77,10 @@ Dokumen ini dibuat dari audit read-only repo. Status diperbarui setiap fase sele
 - `http/mod.rs`: route `POST /api/photo/upload`, `GET /api/photo/list`, `GET /api/photo/file`, `GET /api/photo/versions`, `POST /api/photo/restore`. Upload di-stream sambil dihitung SHA-256-nya.
 - Duplikat: isi sama dengan foto lain dijawab `duplicate` dan tidak disimpan. Nama sama dengan isi berbeda menjadi `versioned`.
 - `tests/photos.rs`: tes store, batas versi, upload, duplikat, penolakan non-gambar, dan wajib login.
-- Belum dikerjakan: galeri dan album di Android, worker WorkManager, dan MediaStore untuk impor manual.
+- Perbaikan: foto yang filenya sudah dihapus bisa diunggah lagi (sebelumnya dijawab `duplicate` atau `unchanged`).
+- `web/index.html`: unggah foto dari perangkat lain (banyak file, satu per satu).
+- Android (kode ditulis, belum dikompilasi dan belum diuji di perangkat): `PhotoScreen.kt` (grid, album, lihat, pulihkan versi, impor manual lewat pemilih foto sistem) dan `PhotoApi.kt`. Menu "Foto" di drawer.
+- Tidak dikerjakan: WorkManager (backup terjadwal) dan `MediaStoreReader.kt`.
 
 ### Fase 5, Network dan Device Hub (backend diterapkan, Android belum)
 

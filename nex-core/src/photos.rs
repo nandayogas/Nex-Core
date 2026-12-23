@@ -191,6 +191,16 @@ impl PhotoStore {
         rows.next().transpose()
     }
 
+    /// Semua foto dengan isi yang sama, terlama di atas.
+    pub fn all_by_sha(&self, sha256: &str) -> rusqlite::Result<Vec<PhotoItem>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {ITEM_COLUMNS} FROM photo_items WHERE sha256 = ?1 ORDER BY id"
+        ))?;
+        let rows = stmt.query_map(params![sha256], item_from_row)?;
+        rows.collect()
+    }
+
     pub fn get(&self, id: i64) -> rusqlite::Result<Option<PhotoItem>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(&format!(

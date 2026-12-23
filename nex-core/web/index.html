@@ -240,6 +240,14 @@ input {
       </div>
     </div>
 
+    <div class="card" style="margin-bottom:14px">
+      <p class="card-title">Backup foto</p>
+      <input id="photo-album" placeholder="Album (huruf, angka, - atau _)" value="kamera" maxlength="63">
+      <input id="photo-files" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.gif" multiple>
+      <button id="photo-btn">Unggah foto</button>
+      <p id="photo-status" class="muted"></p>
+    </div>
+
     <div class="card">
       <p class="card-title">Aktivitas terbaru</p>
       <div id="logs" class="logs">(belum ada log)</div>
@@ -445,6 +453,35 @@ input {
   $('logout-btn').onclick = async () => {
     await api('/api/auth/logout', { method: 'POST' });
     logoutLocal();
+  };
+
+  $('photo-btn').onclick = async () => {
+    const album = $('photo-album').value.trim();
+    const files = Array.from($('photo-files').files);
+    const out = $('photo-status');
+    if (!album || !files.length) { out.textContent = 'Isi nama album dan pilih foto.'; return; }
+    const count = { created: 0, versioned: 0, duplicate: 0, unchanged: 0 };
+    const failed = [];
+    $('photo-btn').disabled = true;
+    // Satu per satu, supaya RAM HP server tidak terbebani.
+    for (let i = 0; i < files.length; i++) {
+      out.textContent = 'Mengunggah ' + (i + 1) + ' dari ' + files.length + '...';
+      const q = 'album=' + encodeURIComponent(album) + '&name=' + encodeURIComponent(files[i].name);
+      try {
+        const res = await fetch('/api/photo/upload?' + q, {
+          method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: files[i],
+        });
+        if (res.status === 401) { logoutLocal(); break; }
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.status in count) count[data.status]++;
+        else failed.push(files[i].name + ': ' + (data.error || res.status));
+      } catch (_) {
+        failed.push(files[i].name + ': koneksi terputus');
+      }
+    }
+    $('photo-btn').disabled = false;
+    out.textContent = count.created + ' baru, ' + count.versioned + ' versi baru, ' +
+      (count.duplicate + count.unchanged) + ' sudah ada, ' + failed.length + ' gagal. ' + failed.slice(0, 3).join('; ');
   };
 
   async function init() {

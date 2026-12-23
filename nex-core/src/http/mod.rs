@@ -1575,18 +1575,20 @@ async fn photo_upload(
 
     let sha = crate::photos::hex(&hasher.finalize());
     let store = engine.photos();
-    let dup = match store.by_sha(&sha) {
+    let same = match store.all_by_sha(&sha) {
         Ok(v) => v,
         Err(_) => return photo_db_error(),
     };
+    // Catatan yang filenya sudah dihapus (misalnya lewat File Manager) tidak dihitung duplikat.
+    let dup = same
+        .iter()
+        .find(|d| d.path != rel && engine.storage().file_path(&d.path).is_ok());
     if let Some(d) = dup {
-        if d.path != rel {
-            return (
-                StatusCode::OK,
-                Json(json!({ "status": "duplicate", "of": d.path })),
-            )
-                .into_response();
-        }
+        return (
+            StatusCode::OK,
+            Json(json!({ "status": "duplicate", "of": d.path })),
+        )
+            .into_response();
     }
     let existing = match store.by_path(&rel) {
         Ok(v) => v,
@@ -1600,6 +1602,20 @@ async fn photo_upload(
                 return storage_error(e);
             }
             if store.insert(&rel, &sha, written, now).is_err() {
+                return photo_db_error();
+            }
+            (
+                StatusCode::CREATED,
+                Json(json!({ "status": "created", "path": rel, "size": written })),
+            )
+                .into_response()
+        }
+        // Catatan ada tetapi filenya hilang: simpan lagi, riwayat versi tetap dipakai.
+        Some(cur) if !target.is_file() => {
+            if let Err(e) = engine.storage().commit_upload(&part, &target) {
+                return storage_error(e);
+            }
+            if store.replace_current(cur.id, &sha, written).is_err() {
                 return photo_db_error();
             }
             (

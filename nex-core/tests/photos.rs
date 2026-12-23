@@ -143,3 +143,35 @@ async fn upload_rejects_non_images_and_bad_names_and_requires_login() {
     engine.stop().await.unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn deleted_file_can_be_uploaded_again() {
+    let dir = fresh_dir("hilang");
+    let engine = ServerEngine::new(addr(18172))
+        .with_storage_root(&dir)
+        .unwrap();
+    engine.auth().setup("rahasia123").unwrap();
+    let token = engine.auth().login("rahasia123").unwrap();
+    engine.start().await.unwrap();
+    let img = jpeg(b"foto");
+    let a = "/api/photo/upload?album=a&name=x.jpg";
+    let b = "/api/photo/upload?album=a&name=y.jpg";
+
+    let (code, body) = request(18172, "POST", a, Some(&token), &img).await;
+    assert_eq!(code, 201, "{body}");
+
+    // Nama sama setelah file dihapus: harus tersimpan lagi, bukan "unchanged".
+    std::fs::remove_file(dir.join("photos/a/x.jpg")).unwrap();
+    let (code, body) = request(18172, "POST", a, Some(&token), &img).await;
+    assert_eq!(code, 201, "{body}");
+    assert!(dir.join("photos/a/x.jpg").is_file());
+
+    // Nama lain setelah file dihapus: bukan duplikat.
+    std::fs::remove_file(dir.join("photos/a/x.jpg")).unwrap();
+    let (code, body) = request(18172, "POST", b, Some(&token), &img).await;
+    assert_eq!(code, 201, "{body}");
+    assert!(dir.join("photos/a/y.jpg").is_file());
+
+    engine.stop().await.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}

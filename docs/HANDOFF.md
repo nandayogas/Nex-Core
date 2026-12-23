@@ -30,8 +30,8 @@ Baca bagian ini dulu, lalu `docs/UPGRADE-IMPACT.md` untuk log per fase.
 | Fase 3 backend: search, analytics, move, link SQLite (hash token) | Selesai (di kode, belum CI). Tes HTTP di `tests/storage_http.rs` | `src/storage/mod.rs`, `src/shares.rs`, `src/http/mod.rs` |
 | Fase 3: layar pindah file, analitik, pencarian di Android | Kode ditulis, belum dikompilasi dan belum diuji di perangkat | `StorageTools.kt`, `FileManagerScreen.kt` |
 | Fase 3: storage eksternal dan izin per file | Upload dari SAF lewat pemilih berkas sudah ada. Folder SAF permanen belum. Izin per link hanya baca, sesuai keputusan 2 | `FileManagerScreen.kt` (`pickFile`) |
-| Fase 4: layar foto, galeri, album di Android | Belum | - |
-| Fase 4: WorkManager, MediaStore | Belum | - |
+| Fase 4: layar foto, galeri, album di Android | Kode ditulis, belum dikompilasi dan belum diuji di perangkat | `PhotoScreen.kt`, `PhotoApi.kt` |
+| Fase 4: WorkManager, MediaStore | Tidak dikerjakan. Impor manual memakai pemilih foto sistem. | - |
 | Fase 4: dedup dua tahap (ukuran dan waktu dulu, hash bila cocok) | Belum | `src/photos.rs` |
 | Fase 5: HubScreen, HubClient, layar kode pairing | Belum | - |
 | Fase 5: browse `_nex._tcp` di LAN | Belum | `LanDiscovery.kt` hanya mengumumkan `_http._tcp` |

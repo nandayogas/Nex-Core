@@ -154,6 +154,7 @@ fun ServerScreen() {
     var showDev by remember { mutableStateOf(false) }
     var showDb by remember { mutableStateOf(false) }
     var showSecurity by remember { mutableStateOf(false) }
+    var showPhotos by remember { mutableStateOf(false) }
 
     LanDiscovery(
         active = lan && lanIp != null && uptime != null,
@@ -266,6 +267,10 @@ fun ServerScreen() {
         FileManagerScreen(base = addr, onBack = { showFiles = false })
         return
     }
+    if (showPhotos) {
+        PhotoScreen(base = addr, onBack = { showPhotos = false })
+        return
+    }
     if (showSites) {
         WebHostingScreen(base = addr, onBack = { showSites = false })
         return
@@ -293,6 +298,7 @@ fun ServerScreen() {
         DrawerEntry("Dashboard", tab == NexTab.HOME) { tab = NexTab.HOME },
         DrawerEntry("Cloud Storage", tab == NexTab.CLOUD) { tab = NexTab.CLOUD },
         DrawerEntry("File Manager", false) { showFiles = true },
+        DrawerEntry("Foto", false) { showPhotos = true },
         DrawerEntry("App Manager", false) { showApps = true },
         DrawerEntry("Web Hosting", false) { showSites = true },
         DrawerEntry("Developer Tools", false) { showDev = true },
