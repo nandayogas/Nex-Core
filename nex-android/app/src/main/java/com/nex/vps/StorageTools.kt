@@ -46,7 +46,7 @@ data class UsageRow(val name: String, val isDir: Boolean, val bytes: Long)
 data class UsageReport(val totalBytes: Long, val truncated: Boolean, val items: List<UsageRow>)
 
 /**
- * Klien untuk endpoint Fase 3 (`/api/storage/*`). Dipanggil dari thread IO saja.
+ * Klien untuk endpoint Fase 3 (`/api/storage`). Dipanggil dari thread IO saja.
  * Memakai koneksi dan penanganan error yang sama dengan [FileApi].
  */
 object StorageApi {

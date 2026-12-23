@@ -12,7 +12,7 @@ data class Photo(val id: Long, val path: String, val sha256: String, val size: L
 
 data class PhotoVersion(val id: Long, val sha256: String, val size: Long, val createdMs: Long)
 
-/** Klien untuk `/api/photo/*`. Dipanggil dari thread IO saja. */
+/** Klien untuk `/api/photo`. Dipanggil dari thread IO saja. */
 object PhotoApi {
     private fun getJson(base: String, token: String, path: String): JSONObject {
         val c = FileApi.conn(Net.url(base, path), "GET", token)
