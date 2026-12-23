@@ -12,7 +12,11 @@ async fn main() {
     let addr: SocketAddr = bind.parse().expect("NEX_BIND tidak valid");
     let db = std::env::var("NEX_DB").unwrap_or_else(|_| "nex.db".to_string());
 
-    let engine = ServerEngine::with_db(addr, db).expect("gagal membuka database log");
+    // HTTPS opsional: NEX_TLS=1 memakai sertifikat self-signed di folder tls/ di samping DB.
+    let tls = std::env::var("NEX_TLS").map(|v| v == "1").unwrap_or(false);
+    let engine = ServerEngine::with_db(addr, db)
+        .expect("gagal membuka database log")
+        .with_tls(tls);
     engine.start().await.expect("gagal start server");
 
     tokio::signal::ctrl_c().await.unwrap();

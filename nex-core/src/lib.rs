@@ -11,4 +11,5 @@ pub mod requests;
 pub mod services;
 pub mod shares;
 pub mod sites;
+pub mod tls;
 pub mod storage;

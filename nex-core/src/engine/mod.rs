@@ -1,4 +1,4 @@
-use std::{net::SocketAddr, path::Path, sync::Arc};
+use std::{net::SocketAddr, path::{Path, PathBuf}, sync::Arc, time::Duration};
 
 use serde::Serialize;
 use tokio::{
@@ -63,6 +63,10 @@ pub struct ServerEngine {
     shares: Arc<crate::shares::ShareStore>,
     kv: Arc<KvStore>,
     shutdown_tx: broadcast::Sender<()>,
+    /// Jika true, server melayani HTTPS dengan sertifikat self-signed. Default: HTTP.
+    tls: bool,
+    /// Folder tempat sertifikat HTTPS disimpan.
+    tls_dir: PathBuf,
 }
 
 const LOG_CAPACITY: usize = 500;
@@ -99,7 +103,18 @@ impl ServerEngine {
             services,
         );
         engine.kv = Arc::new(KvStore::open(path)?);
+        engine.tls_dir = path.parent().unwrap_or(Path::new(".")).join("tls");
         Ok(engine)
+    }
+
+    /// Mengaktifkan HTTPS. Harus dipanggil sebelum `start`.
+    pub fn with_tls(mut self, enabled: bool) -> Self {
+        self.tls = enabled;
+        self
+    }
+
+    pub fn tls_enabled(&self) -> bool {
+        self.tls
     }
 
     /// Mengatur folder root penyimpanan file. Dipanggil sebelum engine dipakai.
@@ -134,6 +149,8 @@ impl ServerEngine {
             shares: Arc::default(),
             kv: Arc::new(KvStore::in_memory().expect("gagal membuat database in-memory")),
             shutdown_tx: broadcast::channel(4).0,
+            tls: false,
+            tls_dir: std::env::temp_dir().join("nex-tls-default"),
         }
     }
 
@@ -219,7 +236,9 @@ impl ServerEngine {
         g.last_error = None;
 
         // Bind dulu: jika gagal, state langsung ERROR, bukan RUNNING palsu.
-        let listener = match TcpListener::bind(self.addr).await {
+        let listener = match std::net::TcpListener::bind(self.addr)
+            .and_then(|l| l.set_nonblocking(true).map(|_| l))
+        {
             Ok(l) => l,
             Err(e) => {
                 error!(addr = %self.addr, error = %e, "gagal bind listener");
@@ -230,20 +249,53 @@ impl ServerEngine {
             }
         };
 
+        // Muat sertifikat HTTPS sebelum task dijalankan, agar kegagalan langsung terlihat.
+        let tls_config = if self.tls {
+            match tls_config(&self.tls_dir).await {
+                Ok(c) => Some(c),
+                Err(e) => {
+                    error!(error = %e, "gagal menyiapkan HTTPS");
+                    self.logs.push("ERROR", format!("gagal menyiapkan HTTPS: {e}"));
+                    g.state = ServerState::Error;
+                    g.last_error = Some(e.to_string());
+                    return Err(CoreError::Io(e));
+                }
+            }
+        } else {
+            None
+        };
+
         let (tx, rx) = oneshot::channel::<()>();
         let inner = self.inner.clone();
         let logs = self.logs.clone();
         let app = http::router(self.clone());
 
         let task = tokio::spawn(async move {
-            let result = axum::serve(
-                listener,
-                app.into_make_service_with_connect_info::<SocketAddr>(),
-            )
-                .with_graceful_shutdown(async {
-                    let _ = rx.await;
-                })
-                .await;
+            let make_service = app.into_make_service_with_connect_info::<SocketAddr>();
+            let result: std::io::Result<()> = match tls_config {
+                Some(config) => {
+                    let handle = axum_server::Handle::new();
+                    let stopper = handle.clone();
+                    tokio::spawn(async move {
+                        let _ = rx.await;
+                        stopper.graceful_shutdown(Some(Duration::from_secs(5)));
+                    });
+                    axum_server::from_tcp_rustls(listener, config)
+                        .handle(handle)
+                        .serve(make_service)
+                        .await
+                }
+                None => match TcpListener::from_std(listener) {
+                    Ok(l) => {
+                        axum::serve(l, make_service)
+                            .with_graceful_shutdown(async {
+                                let _ = rx.await;
+                            })
+                            .await
+                    }
+                    Err(e) => Err(e),
+                },
+            };
 
             let mut g = inner.write().await;
             g.shutdown = None;
@@ -267,8 +319,9 @@ impl ServerEngine {
         g.task = Some(task);
         g.state = ServerState::Running;
         g.started = Some(std::time::Instant::now());
-        self.logs.push("INFO", format!("server RUNNING di {}", self.addr));
-        info!(addr = %self.addr, "server RUNNING");
+        let scheme = if self.tls { "https" } else { "http" };
+        self.logs.push("INFO", format!("server RUNNING di {scheme}://{}", self.addr));
+        info!(addr = %self.addr, scheme, "server RUNNING");
         Ok(())
     }
 
@@ -300,4 +353,16 @@ impl ServerEngine {
         }
         self.start().await
     }
+}
+
+/// Menyiapkan konfigurasi rustls dari sertifikat di `dir`.
+async fn tls_config(dir: &Path) -> std::io::Result<axum_server::tls_rustls::RustlsConfig> {
+    // Pilih provider ring secara eksplisit; aman dipanggil berulang.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let material = crate::tls::ensure_material(dir)?;
+    axum_server::tls_rustls::RustlsConfig::from_pem(
+        material.cert_pem.into_bytes(),
+        material.key_pem.into_bytes(),
+    )
+    .await
 }
