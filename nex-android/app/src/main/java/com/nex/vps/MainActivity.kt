@@ -127,6 +127,7 @@ fun ServerScreen() {
     var batteryPercent by remember { mutableStateOf<Int?>(null) }
     var charging by remember { mutableStateOf<Boolean?>(null) }
     var tempC by remember { mutableStateOf<Float?>(null) }
+    var serverMode by remember { mutableStateOf<String?>(null) }
     var logs by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var device by remember { mutableStateOf<DeviceInfo?>(null) }
@@ -179,6 +180,8 @@ fun ServerScreen() {
         batteryPercent = power?.takeIf { !it.isNull("battery_percent") }?.optInt("battery_percent")
         charging = power?.takeIf { !it.isNull("charging") }?.optBoolean("charging")
         tempC = power?.takeIf { !it.isNull("temp_c") }?.optDouble("temp_c")?.toFloat()
+        // Mode adaptif dari engine: normal, saving, atau critical.
+        serverMode = if (status.isNull("mode")) null else status.optString("mode")
         if (!status.isNull("addr")) addr = status.optString("addr")
         lastError = if (status.isNull("last_error")) null else status.optString("last_error")
 
@@ -342,6 +345,7 @@ fun ServerScreen() {
                         batteryPercent = batteryPercent,
                         charging = charging,
                         tempC = tempC,
+                        serverMode = serverMode,
                         onStart = { startServer() },
                         onStop = { stopServer() },
                         onRestart = { restartServer() },

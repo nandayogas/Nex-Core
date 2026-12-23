@@ -24,8 +24,9 @@ Baca bagian ini dulu, lalu `docs/UPGRADE-IMPACT.md` untuk log per fase.
 | Fase 1: rate limit per IP (60 per menit) untuk login, setup, redeem pairing | Selesai (di kode, belum CI) | `src/ratelimit.rs`, `src/http/mod.rs` (`rate_limit`) |
 | Fase 1: verifikasi fitur lama di perangkat | Belum | - |
 | Fase 2: `GET /api/dashboard/health` (ok, down, stopped per service) | Selesai (di kode, belum CI) | `src/http/mod.rs` (`dashboard_health`) |
-| Fase 2: baterai dan suhu dari Android lewat JNI (`nativeSetDevicePower`) | Belum | - |
-| Fase 2: `DashboardScreen.kt` memakai data backend | Belum | - |
+| Fase 2: baterai dan suhu dari Android lewat JNI (`nativeSetDevicePower`) | Selesai (di kode, belum CI) | `src/jni_bridge.rs`, `src/monitor.rs`, `PowerPolicy.kt` |
+| Fase 2: mode adaptif (normal, saving, critical) di engine, efeknya ke riwayat dan health, tampil di dashboard | Selesai (di kode, belum CI) | `src/monitor.rs` (`decide_mode`), `src/engine/mod.rs`, `src/http/mod.rs` (`dashboard_health`), `DashboardScreen.kt` (`ModeLine`) |
+| Fase 2: `DashboardScreen.kt` memakai data backend | Selesai (di kode, belum CI). Riwayat RAM masih dari sampel aplikasi. | `DashboardScreen.kt`, `MainActivity.kt` |
 | Fase 3: layar pindah file, analitik, pencarian di Android | Belum | - |
 | Fase 3: SAF (storage eksternal) dan izin per file | Belum | - |
 | Fase 4: layar foto, galeri, album di Android | Belum | - |
@@ -54,4 +55,5 @@ Lihat bagian 3 di `docs/UPGRADE-IMPACT.md`. Usulan default yang belum disetujui:
 
 1. Pastikan CI hijau untuk commit Fase 1 dan 2 (tab Actions).
 2. Jalankan tes Rust di Termux: `cd nex-core && CARGO_BUILD_JOBS=1 cargo test`.
-3. Setelah pemilik menyetujui, kerjakan Android Fase 2 (JNI daya dan DashboardScreen), lalu Fase 3 UI, Fase 4, Fase 5.
+3. Uji Fase 2 Android di perangkat: baterai dan suhu tampil dan berubah saat dicas, serta fallback dari Android saat sysfs tidak bisa dibaca.
+4. Setelah pemilik menyetujui, kerjakan Fase 3 UI, Fase 4, Fase 5.

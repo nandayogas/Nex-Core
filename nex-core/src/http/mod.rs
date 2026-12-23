@@ -1894,7 +1894,32 @@ async fn listener_reachable(addr: SocketAddr) -> bool {
     )
 }
 
+/// Hasil health terakhir. Dipakai ulang saat mode hemat (10 detik) atau kritis (60 detik),
+/// supaya pengecekan listener dan database tidak berjalan terus saat perangkat tertekan.
+static HEALTH_CACHE: std::sync::Mutex<Option<(Instant, serde_json::Value)>> =
+    std::sync::Mutex::new(None);
+
 async fn dashboard_health(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    let mode = engine.snapshot().await.mode;
+    let (mode_name, max_age) = match mode {
+        crate::monitor::Mode::Normal => ("normal", None),
+        crate::monitor::Mode::Saving => ("saving", Some(Duration::from_secs(10))),
+        crate::monitor::Mode::Critical => ("critical", Some(Duration::from_secs(60))),
+    };
+    if let Some(age) = max_age {
+        let cached = HEALTH_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some((at, mut value)) = cached {
+            if at.elapsed() < age {
+                value["mode"] = json!(mode_name);
+                value["cached"] = json!(true);
+                return Json(value).into_response();
+            }
+        }
+    }
+
     let server_up = engine.state().await == ServerState::Running;
     let listener_up = server_up && listener_reachable(engine.addr()).await;
     let db_ok = engine.kv().collections().is_ok();
@@ -1920,7 +1945,12 @@ async fn dashboard_health(_auth: Authed, State(engine): State<ServerEngine>) -> 
             }
         })
         .collect();
-    Json(json!({ "services": items })).into_response()
+    let body = json!({ "services": items, "mode": mode_name, "cached": false });
+    if max_age.is_some() {
+        *HEALTH_CACHE.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((Instant::now(), body.clone()));
+    }
+    Json(body).into_response()
 }
 
 /// Membatasi laju endpoint login, setup, dan redeem pairing per IP.

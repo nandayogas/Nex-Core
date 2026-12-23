@@ -51,9 +51,12 @@ Dokumen ini dibuat dari audit read-only repo. Status diperbarui setiap fase sele
 - `http/mod.rs`: route baru `GET /api/dashboard/metrics`. Route lama tidak berubah.
 - `web/index.html`: kartu CPU, RAM, tekanan, suhu dan baterai, serta grafik riwayat CPU.
 - `tests/dashboard.rs`: tes auth dan riwayat.
-- Tidak diubah di tahap ini: kode Android. Pengiriman baterai dari Android lewat JNI masih rencana, karena sysfs mungkin tidak terbaca dari sandbox aplikasi.
+- Android (ditambahkan kemudian): `NativeBridge.nativeSetDevicePower` mengirim level baterai, status pengisian, dan suhu dari broadcast baterai ke `monitor::set_android_power`. Nilai ini dipakai hanya untuk kolom yang tidak bisa dibaca dari sysfs (`monitor::merge_power`). Karena sysfs mungkin tidak terbaca dari sandbox aplikasi, suhu dari Android adalah suhu baterai, bukan suhu tertinggi zona termal. Sumber suhu tidak ditandai di respons API.
+- `DashboardScreen.kt`: CPU, RAM, baterai, dan suhu diambil dari `/api/status` (kolom `resources` dan `power`). Tile Baterai dan Suhu baru ditambahkan. Riwayat RAM di grafik masih dari sampel aplikasi. Mode hemat tetap memakai `PowerPolicy` karena keputusannya berasal dari sisi Android.
 - Health service: `GET /api/dashboard/health` mengembalikan `ok`, `down`, atau `stopped` per layanan (`src/http/mod.rs`, tes di `tests/dashboard.rs`). Listener diperiksa dengan TCP connect 500 ms, database dengan membaca koleksi KV. Status tidak mengubah state service.
-- Belum dikerjakan: pengiriman baterai dan suhu dari Android lewat JNI, `DashboardScreen.kt` memakai data backend, dan tindakan adaptif.
+- Mode adaptif (`monitor::decide_mode`): `normal`, `saving`, atau `critical`, dari tekanan RAM/CPU, suhu, dan baterai (hanya saat tidak dicas). Ambang: suhu 42 C (hemat) dan 45 C (kritis), baterai 20% (hemat) dan 5% (kritis). Mode ada di `/api/status` dan di dashboard Android.
+- Efek di server: riwayat metrik dijarangkan 4 kali (hemat) dan 15 kali (kritis). Health layanan (`/api/dashboard/health`) memakai hasil cache 10 detik (hemat) atau 60 detik (kritis), dan respons memuat `mode` serta `cached`.
+- Belum dikerjakan: riwayat RAM di grafik dari backend, dan verifikasi di perangkat.
 
 ### Fase 3, Advanced NAS dan Storage (backend diterapkan, Android belum)
 

@@ -88,5 +88,5 @@ Build APK dilakukan otomatis oleh `.github/workflows/build.yml`.
 Rincian lengkap, daftar yang belum dikerjakan, dan langkah berikutnya ada di `docs/HANDOFF.md`. Ringkasnya:
 
 - Selesai di kode (belum diverifikasi CI dan perangkat): rate limit per IP, health per layanan, sinkron versi Android 0.11.1.
-- Belum: pengiriman baterai dan suhu dari Android (JNI), layar Android untuk Fase 3 sampai 5, WorkManager dan galeri foto, browse NEX di LAN, dedup foto dua tahap.
+- Belum: layar Android untuk Fase 3 sampai 5, WorkManager dan galeri foto, browse NEX di LAN, dedup foto dua tahap.
 - Fase 6 sampai 12 belum dimulai. Sesuai PRD, setiap fase menunggu persetujuan.

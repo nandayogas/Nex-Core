@@ -49,6 +49,7 @@ fun DashboardScreen(
     batteryPercent: Int? = null,
     charging: Boolean? = null,
     tempC: Float? = null,
+    serverMode: String? = null,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onRestart: () -> Unit,
@@ -78,6 +79,7 @@ fun DashboardScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                 )
+                serverMode?.let { ModeLine(it) }
                 lastError?.let {
                     Text(
                         "Error terakhir: $it",
@@ -307,6 +309,22 @@ private fun ActivityCard(logs: String) {
             }
         }
     }
+}
+
+/** Mode adaptif dari engine. Teks ini menjelaskan efeknya pada server. */
+@Composable
+private fun ModeLine(mode: String) {
+    val (text, color) = when (mode) {
+        "saving" -> "Mode hemat: pengecekan layanan dan riwayat lebih jarang" to NexColors.Folder
+        "critical" -> "Mode kritis: pengecekan layanan dibatasi" to NexColors.Danger
+        else -> "Mode normal" to NexColors.TextSecondary
+    }
+    Text(
+        text,
+        color = color,
+        style = MaterialTheme.typography.bodySmall,
+        textAlign = TextAlign.Center,
+    )
 }
 
 /** Pemberitahuan saat mode hemat aktif. Menyebut penyebabnya dengan angka nyata. */

@@ -50,6 +50,8 @@ pub struct StatusView {
     pub resources: crate::monitor::Resources,
     /// Baterai dan suhu nyata dari sysfs; kolom kosong jika tidak bisa dibaca.
     pub power: crate::monitor::Power,
+    /// Mode operasi dari kondisi perangkat: normal, saving, atau critical.
+    pub mode: crate::monitor::Mode,
 }
 
 /// Satu titik riwayat metrik. Disimpan hanya di memori, hilang saat proses berhenti.
@@ -211,7 +213,9 @@ impl ServerEngine {
         let resources = crate::monitor::sample();
         let power = crate::monitor::sample_power();
         self.record_history(&resources, &power);
+        let mode = crate::monitor::decide_mode(&resources, &power);
         StatusView {
+            mode,
             active_clients: match g.state {
                 ServerState::Running => Some(self.requests.clients(5 * 60 * 1000).len()),
                 _ => None,
@@ -235,8 +239,14 @@ impl ServerEngine {
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
         let mut h = self.history.lock().unwrap_or_else(|e| e.into_inner());
+        // Mode hemat dan kritis memperjarang riwayat, supaya perangkat yang panas atau kehabisan RAM tidak dibebani.
+        let gap = match crate::monitor::decide_mode(res, power) {
+            crate::monitor::Mode::Normal => HISTORY_MIN_GAP_MS,
+            crate::monitor::Mode::Saving => HISTORY_MIN_GAP_MS * 4,
+            crate::monitor::Mode::Critical => HISTORY_MIN_GAP_MS * 15,
+        };
         if let Some(last) = h.back() {
-            if now >= last.ts_ms && now - last.ts_ms < HISTORY_MIN_GAP_MS {
+            if now >= last.ts_ms && now - last.ts_ms < gap {
                 return;
             }
         }

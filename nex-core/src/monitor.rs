@@ -227,6 +227,42 @@ pub fn ram_critical() -> bool {
         .map_or(false, |(t, a)| t > 0 && a * 100 / t < RAM_CRITICAL_PCT)
 }
 
+/// Mode operasi server, dari kondisi perangkat nyata.
+/// `normal`: semua baik. `saving`: pengecekan dan riwayat diperjarang. `critical`: pengecekan dibatasi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Normal,
+    Saving,
+    Critical,
+}
+
+const TEMP_SAVING_C: f32 = 42.0;
+const TEMP_CRITICAL_C: f32 = 45.0;
+const BATTERY_SAVING_PCT: u8 = 20;
+const BATTERY_CRITICAL_PCT: u8 = 5;
+
+/// Menentukan mode dari tekanan RAM/CPU, suhu, dan baterai (hanya saat tidak dicas).
+/// Data yang tidak ada tidak memicu mode hemat atau kritis.
+pub fn decide_mode(res: &Resources, power: &Power) -> Mode {
+    let battery = power
+        .battery_percent
+        .filter(|_| power.charging == Some(false));
+    if res.pressure == Pressure::Critical
+        || power.temp_c.map_or(false, |t| t >= TEMP_CRITICAL_C)
+        || battery.map_or(false, |b| b <= BATTERY_CRITICAL_PCT)
+    {
+        return Mode::Critical;
+    }
+    if res.pressure == Pressure::Low
+        || power.temp_c.map_or(false, |t| t >= TEMP_SAVING_C)
+        || battery.map_or(false, |b| b <= BATTERY_SAVING_PCT)
+    {
+        return Mode::Saving;
+    }
+    Mode::Normal
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,6 +313,43 @@ mod tests {
         assert_eq!(parse_charging("Full"), Some(true));
         assert_eq!(parse_charging("Discharging"), Some(false));
         assert_eq!(parse_charging("Unknown"), None);
+    }
+
+    fn res(pressure: Pressure) -> Resources {
+        Resources {
+            ram_total_mb: None,
+            ram_available_mb: None,
+            cpu_percent: None,
+            pressure,
+        }
+    }
+
+    #[test]
+    fn mode_follows_conditions() {
+        let none = Power::default();
+        assert_eq!(decide_mode(&res(Pressure::Normal), &none), Mode::Normal);
+        assert_eq!(decide_mode(&res(Pressure::Low), &none), Mode::Saving);
+        assert_eq!(decide_mode(&res(Pressure::Critical), &none), Mode::Critical);
+
+        let hot = Power { temp_c: Some(43.0), ..Power::default() };
+        assert_eq!(decide_mode(&res(Pressure::Normal), &hot), Mode::Saving);
+        let very_hot = Power { temp_c: Some(46.0), ..Power::default() };
+        assert_eq!(decide_mode(&res(Pressure::Normal), &very_hot), Mode::Critical);
+
+        let low_batt = Power {
+            battery_percent: Some(15),
+            charging: Some(false),
+            ..Power::default()
+        };
+        assert_eq!(decide_mode(&res(Pressure::Normal), &low_batt), Mode::Saving);
+        let charging = Power { charging: Some(true), ..low_batt };
+        assert_eq!(decide_mode(&res(Pressure::Normal), &charging), Mode::Normal);
+        let empty = Power {
+            battery_percent: Some(4),
+            charging: Some(false),
+            ..Power::default()
+        };
+        assert_eq!(decide_mode(&res(Pressure::Normal), &empty), Mode::Critical);
     }
 
     #[test]
