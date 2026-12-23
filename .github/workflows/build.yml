@@ -54,7 +54,12 @@ jobs:
             echo "Secret keystore belum diisi, APK rilis tidak ditandatangani."
             exit 0
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          # Buang spasi dan baris baru yang mungkin ikut tersalin saat copy-paste.
+          echo "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/release.jks"
+          if [ ! -s "$RUNNER_TEMP/release.jks" ]; then
+            echo "Keystore hasil decode kosong, periksa isi secret KEYSTORE_BASE64."
+            exit 1
+          fi
           {
             echo "NEX_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"
             echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
