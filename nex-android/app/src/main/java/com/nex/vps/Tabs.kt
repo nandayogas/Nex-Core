@@ -279,6 +279,9 @@ fun NetworkTab(
     onPortChange: (String) -> Unit,
     activeClients: Int? = null,
     serverRunning: Boolean = false,
+    tailscale: Boolean = false,
+    tailscaleAddress: String? = null,
+    onTailscaleChange: (Boolean) -> Unit = {},
 ) {
     var portOpen by remember { mutableStateOf(false) }
 
@@ -301,8 +304,8 @@ fun NetworkTab(
         NetworkRow(
             icon = NexIcon.SHIELD,
             title = "Remote access",
-            value = "Belum tersedia",
-            enabled = false,
+            value = if (tailscale) "Tailscale aktif" else "Tidak aktif",
+            enabled = tailscale,
         )
     }
 
@@ -340,6 +343,40 @@ fun NetworkTab(
                 )
             }
             Switch(checked = lan, onCheckedChange = onLanChange)
+        }
+    }
+
+    NexCard {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Akses via Tailscale (VPN)", color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Hanya perangkat di akun Tailscale Anda yang bisa membuka server. Traffic terenkripsi WireGuard. Akses LAN otomatis dimatikan.",
+                    color = NexColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(checked = tailscale, onCheckedChange = onTailscaleChange)
+        }
+    }
+
+    if (tailscale) {
+        NexCard(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Alamat Tailscale", color = NexColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+            Text(
+                tailscaleAddress ?: "Tailscale belum terhubung di perangkat ini",
+                color = NexColors.Accent,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                "Buka aplikasi Tailscale di perangkat lain dan pastikan keduanya terhubung. Berlaku saat Start berikutnya.",
+                color = NexColors.TextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 

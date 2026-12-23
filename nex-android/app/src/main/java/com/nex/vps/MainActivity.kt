@@ -48,6 +48,7 @@ private const val BIND_ADDR = "127.0.0.1:8080"
 private const val DEFAULT_PORT = 8080
 private const val KEY_PORT = "server_port"
 private const val KEY_LAN = "lan_enabled"
+private const val KEY_TAILSCALE = "tailscale_enabled"
 private const val REQ_NOTIF = 100
 
 private fun prefs(ctx: Context) = ctx.getSharedPreferences("nex_prefs", Context.MODE_PRIVATE)
@@ -118,6 +119,8 @@ fun ServerScreen() {
     }
     var diag by remember { mutableStateOf<Diagnostics?>(null) }
     var lan by remember { mutableStateOf(prefs(context).getBoolean(KEY_LAN, false)) }
+    var tailscale by remember { mutableStateOf(prefs(context).getBoolean(KEY_TAILSCALE, false)) }
+    var tailscaleIp by remember { mutableStateOf<String?>(null) }
     var lanIp by remember { mutableStateOf<String?>(null) }
     var portText by remember {
         mutableStateOf(prefs(context).getInt(KEY_PORT, DEFAULT_PORT).toString())
@@ -163,6 +166,7 @@ fun ServerScreen() {
         while (true) {
             refresh()
             lanIp = LanAddress.wifiIpv4()
+            tailscaleIp = TailscaleAddress.ipv4()
             diag = DiagnosticsCollector.collect(context)
             if (tick % 3 == 0) {
                 val d = DeviceDetector.collect(context)
@@ -182,16 +186,27 @@ fun ServerScreen() {
             message = "Port harus angka 1024 sampai 65535. Ubah di tab Network."
             return
         }
-        val bind: String? = if (lan) {
-            val ip = LanAddress.wifiIpv4()
-            if (ip == null) {
-                message = "Wi-Fi belum terhubung. Sambungkan Wi-Fi, atau matikan Akses LAN."
-                null
-            } else {
-                "$ip:$port"
+        // Tailscale diutamakan. Server hanya bisa mengikat satu alamat, dan switch lain saling meniadakan.
+        val bind: String? = when {
+            tailscale -> {
+                val ip = TailscaleAddress.ipv4()
+                if (ip == null) {
+                    message = "Tailscale belum terhubung di perangkat ini. Buka aplikasi Tailscale dan pastikan statusnya Connected."
+                    null
+                } else {
+                    "$ip:$port"
+                }
             }
-        } else {
-            "127.0.0.1:$port"
+            lan -> {
+                val ip = LanAddress.wifiIpv4()
+                if (ip == null) {
+                    message = "Wi-Fi belum terhubung. Sambungkan Wi-Fi, atau matikan Akses LAN."
+                    null
+                } else {
+                    "$ip:$port"
+                }
+            }
+            else -> "127.0.0.1:$port"
         }
         if (bind != null) ServerService.start(context, bind)
     }
@@ -317,6 +332,20 @@ fun ServerScreen() {
                     onLanChange = {
                         lan = it
                         prefs(context).edit().putBoolean(KEY_LAN, it).apply()
+                        if (it && tailscale) {
+                            tailscale = false
+                            prefs(context).edit().putBoolean(KEY_TAILSCALE, false).apply()
+                        }
+                    },
+                    tailscale = tailscale,
+                    tailscaleAddress = tailscaleIp?.let { Net.url("$it:${port ?: DEFAULT_PORT}") },
+                    onTailscaleChange = {
+                        tailscale = it
+                        prefs(context).edit().putBoolean(KEY_TAILSCALE, it).apply()
+                        if (it && lan) {
+                            lan = false
+                            prefs(context).edit().putBoolean(KEY_LAN, false).apply()
+                        }
                     },
                     message = message,
                     port = portText,
