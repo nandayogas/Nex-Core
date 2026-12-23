@@ -28,9 +28,10 @@ private const val NET_HISTORY = 30
  * Layout Dashboard mengikuti sketsa: hero status, uptime dan koneksi, grid metrik 2x2 dengan grafik,
  * tombol Start/Stop/Restart, lalu aktivitas terbaru. Hanya menampilkan data nyata:
  * - Status, alamat, uptime, dan koneksi aktif dari engine.
- * - RAM, storage, dan jumlah core dari DeviceInfo. Riwayat RAM dikumpulkan dari sampel aplikasi.
+ * - CPU, RAM, baterai, dan suhu dari engine (/api/status, kolom resources dan power).
+ * - Storage dan jumlah core dari DeviceInfo. Riwayat RAM dikumpulkan dari sampel aplikasi.
  * - Kecepatan jaringan dari TrafficStats.
- * CPU persen tidak tersedia tanpa sumber data yang valid, jadi ditampilkan "—".
+ * Data yang belum bisa dibaca ditampilkan "—", tidak diisi angka tiruan.
  */
 @Composable
 fun DashboardScreen(
@@ -45,6 +46,9 @@ fun DashboardScreen(
     cpuPercent: Float? = null,
     ramTotalMb: Long? = null,
     ramAvailableMb: Long? = null,
+    batteryPercent: Int? = null,
+    charging: Boolean? = null,
+    tempC: Float? = null,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onRestart: () -> Unit,
@@ -105,7 +109,7 @@ fun DashboardScreen(
                 "CPU",
                 cpuPercent?.let { "%.0f%%".format(it) } ?: "—",
                 (device?.let { "${it.cpuCores} core" } ?: "belum tersedia") +
-                    (PowerPolicy.tempCelsius?.let { " · %.0f°C".format(it) } ?: ""),
+                    (tempC?.let { " · %.0f°C".format(it) } ?: ""),
                 Modifier.weight(1f),
             )
             // RAM dari /proc lebih akurat. Jika belum tersedia, pakai data DeviceInfo.
@@ -132,6 +136,24 @@ fun DashboardScreen(
                 Modifier.weight(1f),
             )
             NetworkTile(Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+            MetricTile(
+                "Baterai",
+                batteryPercent?.let { "$it%" } ?: "—",
+                when (charging) {
+                    true -> "sedang dicas"
+                    false -> "tidak dicas"
+                    null -> "belum tersedia"
+                },
+                Modifier.weight(1f),
+            )
+            MetricTile(
+                "Suhu",
+                tempC?.let { "%.1f°C".format(it) } ?: "—",
+                if (tempC != null) "sensor perangkat" else "belum tersedia",
+                Modifier.weight(1f),
+            )
         }
 
         ControlRow(running = running, busy = busy, onStart = onStart, onStop = onStop, onRestart = onRestart)

@@ -97,5 +97,9 @@ object PowerPolicy {
         charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
         val tenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
         tempCelsius = if (tenths == Int.MIN_VALUE) null else tenths / 10f
+        // Kirim ke engine hanya jika level baterai diketahui. Suhu tanpa data dikirim sebagai NaN.
+        if (batteryPercent >= 0) {
+            NativeBridge.setDevicePower(batteryPercent, charging, tempCelsius ?: Float.NaN)
+        }
     }
 }

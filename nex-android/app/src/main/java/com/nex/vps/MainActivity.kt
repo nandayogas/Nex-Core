@@ -124,6 +124,9 @@ fun ServerScreen() {
     var cpuPercent by remember { mutableStateOf<Float?>(null) }
     var ramTotalMb by remember { mutableStateOf<Long?>(null) }
     var ramAvailableMb by remember { mutableStateOf<Long?>(null) }
+    var batteryPercent by remember { mutableStateOf<Int?>(null) }
+    var charging by remember { mutableStateOf<Boolean?>(null) }
+    var tempC by remember { mutableStateOf<Float?>(null) }
     var logs by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var device by remember { mutableStateOf<DeviceInfo?>(null) }
@@ -171,6 +174,11 @@ fun ServerScreen() {
         cpuPercent = res?.takeIf { !it.isNull("cpu_percent") }?.optDouble("cpu_percent")?.toFloat()
         ramTotalMb = res?.takeIf { !it.isNull("ram_total_mb") }?.optLong("ram_total_mb")
         ramAvailableMb = res?.takeIf { !it.isNull("ram_available_mb") }?.optLong("ram_available_mb")
+        // Baterai dan suhu dari engine (sysfs, atau nilai dari Android jika sysfs tidak bisa dibaca).
+        val power = status.optJSONObject("power")
+        batteryPercent = power?.takeIf { !it.isNull("battery_percent") }?.optInt("battery_percent")
+        charging = power?.takeIf { !it.isNull("charging") }?.optBoolean("charging")
+        tempC = power?.takeIf { !it.isNull("temp_c") }?.optDouble("temp_c")?.toFloat()
         if (!status.isNull("addr")) addr = status.optString("addr")
         lastError = if (status.isNull("last_error")) null else status.optString("last_error")
 
@@ -331,6 +339,9 @@ fun ServerScreen() {
                         cpuPercent = cpuPercent,
                         ramTotalMb = ramTotalMb,
                         ramAvailableMb = ramAvailableMb,
+                        batteryPercent = batteryPercent,
+                        charging = charging,
+                        tempC = tempC,
                         onStart = { startServer() },
                         onStop = { stopServer() },
                         onRestart = { restartServer() },

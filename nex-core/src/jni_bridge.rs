@@ -3,7 +3,7 @@
 
 use jni::{
     objects::{JClass, JString},
-    sys::{jboolean, jstring, JNI_FALSE, JNI_TRUE},
+    sys::{jboolean, jfloat, jint, jstring, JNI_FALSE, JNI_TRUE},
     JNIEnv,
 };
 
@@ -139,4 +139,20 @@ pub extern "system" fn Java_com_nex_vps_NativeBridge_nativeBackupImport<'local>(
         Err(e) => e,
     };
     to_jstring(&mut env, &msg)
+}
+
+/// Baterai dan suhu dari Android. `battery_percent` bernilai -1 jika tidak diketahui,
+/// dan `temp_c` bernilai NaN jika tidak diketahui.
+#[no_mangle]
+pub extern "system" fn Java_com_nex_vps_NativeBridge_nativeSetDevicePower<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    battery_percent: jint,
+    charging: jboolean,
+    temp_c: jfloat,
+) {
+    let battery = crate::monitor::android_battery(battery_percent);
+    // Status pengisian hanya berarti jika level baterai diketahui.
+    let charging = battery.map(|_| charging != JNI_FALSE);
+    crate::monitor::set_android_power(battery, charging, crate::monitor::android_temp(temp_c));
 }

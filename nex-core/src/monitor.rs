@@ -71,8 +71,51 @@ pub fn parse_temp_millic(text: &str) -> Option<f32> {
     (-40.0..=150.0).contains(&c).then_some(c)
 }
 
-/// Membaca baterai dari /sys/class/power_supply dan suhu tertinggi dari /sys/class/thermal.
+/// Baterai dan suhu yang dikirim dari Android lewat JNI (`nativeSetDevicePower`).
+/// Dipakai sebagai cadangan hanya untuk kolom yang tidak bisa dibaca dari sysfs.
+static ANDROID_POWER: Mutex<Power> = Mutex::new(Power {
+    battery_percent: None,
+    charging: None,
+    temp_c: None,
+});
+
+/// Menyimpan nilai daya dari Android. Dipanggil dari sisi JNI.
+pub fn set_android_power(battery_percent: Option<u8>, charging: Option<bool>, temp_c: Option<f32>) {
+    let mut g = ANDROID_POWER.lock().unwrap_or_else(|e| e.into_inner());
+    *g = Power {
+        battery_percent,
+        charging,
+        temp_c,
+    };
+}
+
+/// Nilai baterai dari Android: di luar 0..=100 dianggap tidak diketahui.
+pub fn android_battery(value: i32) -> Option<u8> {
+    u8::try_from(value).ok().filter(|v| *v <= 100)
+}
+
+/// Nilai suhu dari Android: NaN atau di luar -40..=150 dianggap tidak diketahui.
+pub fn android_temp(value: f32) -> Option<f32> {
+    (value.is_finite() && (-40.0..=150.0).contains(&value)).then_some(value)
+}
+
+/// Mengisi kolom yang kosong di `sys` dengan nilai dari `pushed`. Nilai sysfs selalu diutamakan.
+pub fn merge_power(sys: Power, pushed: Power) -> Power {
+    Power {
+        battery_percent: sys.battery_percent.or(pushed.battery_percent),
+        charging: sys.charging.or(pushed.charging),
+        temp_c: sys.temp_c.or(pushed.temp_c),
+    }
+}
+
+/// Baterai dan suhu terbaik yang tersedia: sysfs dulu, lalu nilai dari Android untuk kolom yang kosong.
 pub fn sample_power() -> Power {
+    let pushed = *ANDROID_POWER.lock().unwrap_or_else(|e| e.into_inner());
+    merge_power(sample_sysfs_power(), pushed)
+}
+
+/// Membaca baterai dari /sys/class/power_supply dan suhu tertinggi dari /sys/class/thermal.
+fn sample_sysfs_power() -> Power {
     let mut p = Power::default();
     if let Ok(dir) = std::fs::read_dir("/sys/class/power_supply") {
         for entry in dir.flatten() {
@@ -234,6 +277,34 @@ mod tests {
         assert_eq!(parse_charging("Full"), Some(true));
         assert_eq!(parse_charging("Discharging"), Some(false));
         assert_eq!(parse_charging("Unknown"), None);
+    }
+
+    #[test]
+    fn merge_prefers_sysfs_and_fills_gaps() {
+        let sys = Power {
+            battery_percent: None,
+            charging: None,
+            temp_c: Some(30.0),
+        };
+        let pushed = Power {
+            battery_percent: Some(80),
+            charging: Some(true),
+            temp_c: Some(35.0),
+        };
+        let m = merge_power(sys, pushed);
+        assert_eq!(m.battery_percent, Some(80));
+        assert_eq!(m.charging, Some(true));
+        assert_eq!(m.temp_c, Some(30.0));
+    }
+
+    #[test]
+    fn android_values_are_validated() {
+        assert_eq!(android_battery(-1), None);
+        assert_eq!(android_battery(101), None);
+        assert_eq!(android_battery(64), Some(64));
+        assert_eq!(android_temp(f32::NAN), None);
+        assert_eq!(android_temp(200.0), None);
+        assert_eq!(android_temp(36.5), Some(36.5));
     }
 
     #[test]

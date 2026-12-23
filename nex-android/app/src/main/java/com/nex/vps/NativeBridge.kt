@@ -30,4 +30,14 @@ object NativeBridge {
     external fun nativeBackupExport(dest: String, password: String): String
     /** Mengembalikan "" jika berhasil, atau pesan error. Ditolak jika server masih berjalan. */
     external fun nativeBackupImport(src: String, password: String): String
+    /**
+     * Baterai (-1 jika tidak diketahui), status pengisian, dan suhu dalam derajat Celsius
+     * (NaN jika tidak diketahui). Nilai ini dipakai engine jika sysfs tidak bisa dibaca.
+     */
+    external fun nativeSetDevicePower(batteryPercent: Int, charging: Boolean, tempC: Float)
+
+    /** Aman dipanggil meski library belum dimuat. */
+    fun setDevicePower(batteryPercent: Int, charging: Boolean, tempC: Float) {
+        if (loaded) nativeSetDevicePower(batteryPercent, charging, tempC)
+    }
 }
