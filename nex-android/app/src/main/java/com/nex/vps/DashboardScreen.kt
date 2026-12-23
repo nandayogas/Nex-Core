@@ -42,6 +42,9 @@ fun DashboardScreen(
     uptimeSecs: Long?,
     activeClients: Int?,
     ramHistory: List<Double> = emptyList(),
+    cpuPercent: Float? = null,
+    ramTotalMb: Long? = null,
+    ramAvailableMb: Long? = null,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onRestart: () -> Unit,
@@ -100,16 +103,21 @@ fun DashboardScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             MetricTile(
                 "CPU",
-                "—",
+                cpuPercent?.let { "%.0f%%".format(it) } ?: "—",
                 (device?.let { "${it.cpuCores} core" } ?: "belum tersedia") +
                     (PowerPolicy.tempCelsius?.let { " · %.0f°C".format(it) } ?: ""),
                 Modifier.weight(1f),
             )
-            val usedRam = device?.let { it.totalRamGb - it.availRamGb }
+            // RAM dari /proc lebih akurat. Jika belum tersedia, pakai data DeviceInfo.
+            val usedRamGb: Double? = when {
+                ramTotalMb != null && ramAvailableMb != null -> (ramTotalMb - ramAvailableMb) / 1024.0
+                else -> device?.let { it.totalRamGb - it.availRamGb }
+            }
+            val totalRamGb: Double? = ramTotalMb?.let { it / 1024.0 } ?: device?.totalRamGb
             MetricTile(
                 "RAM",
-                usedRam?.let { "%.1f GB".format(it) } ?: "—",
-                device?.let { "dari %.1f GB".format(it.totalRamGb) } ?: "",
+                usedRamGb?.let { "%.1f GB".format(it) } ?: "—",
+                totalRamGb?.let { "dari %.1f GB".format(it) } ?: "",
                 Modifier.weight(1f),
                 spark = ramHistory,
                 sparkMax = 1.0,

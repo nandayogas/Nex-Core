@@ -376,6 +376,14 @@ async fn files_upload(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
+    // Phase 8: saat RAM kritis, unggahan baru ditolak supaya server tetap responsif.
+    if crate::monitor::ram_critical() {
+        return error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "RAM perangkat hampir habis, unggahan ditunda",
+        );
+    }
+
     let (target, part) = match engine.storage().upload_target(&q.path) {
         Ok(paths) => paths,
         Err(e) => return storage_error(e),

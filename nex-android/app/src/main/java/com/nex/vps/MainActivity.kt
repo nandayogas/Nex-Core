@@ -121,6 +121,9 @@ fun ServerScreen() {
     var lastError by remember { mutableStateOf<String?>(null) }
     var uptime by remember { mutableStateOf<Long?>(null) }
     var clients by remember { mutableStateOf<Int?>(null) }
+    var cpuPercent by remember { mutableStateOf<Float?>(null) }
+    var ramTotalMb by remember { mutableStateOf<Long?>(null) }
+    var ramAvailableMb by remember { mutableStateOf<Long?>(null) }
     var logs by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var device by remember { mutableStateOf<DeviceInfo?>(null) }
@@ -163,6 +166,11 @@ fun ServerScreen() {
         state = status.optString("state")
         uptime = if (status.isNull("uptime_secs")) null else status.optLong("uptime_secs")
         clients = if (status.isNull("active_clients")) null else status.optInt("active_clients")
+        // Data RAM dan CPU nyata dari /proc (Phase 8). Kolom kosong berarti belum bisa dibaca.
+        val res = status.optJSONObject("resources")
+        cpuPercent = res?.takeIf { !it.isNull("cpu_percent") }?.optDouble("cpu_percent")?.toFloat()
+        ramTotalMb = res?.takeIf { !it.isNull("ram_total_mb") }?.optLong("ram_total_mb")
+        ramAvailableMb = res?.takeIf { !it.isNull("ram_available_mb") }?.optLong("ram_available_mb")
         if (!status.isNull("addr")) addr = status.optString("addr")
         lastError = if (status.isNull("last_error")) null else status.optString("last_error")
 
@@ -320,6 +328,9 @@ fun ServerScreen() {
                         device = device,
                         logs = logs,
                         ramHistory = ramHistory,
+                        cpuPercent = cpuPercent,
+                        ramTotalMb = ramTotalMb,
+                        ramAvailableMb = ramAvailableMb,
                         onStart = { startServer() },
                         onStop = { stopServer() },
                         onRestart = { restartServer() },

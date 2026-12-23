@@ -40,6 +40,8 @@ pub struct StatusView {
     pub uptime_secs: Option<u64>,
     /// Jumlah IP yang mengirim request dalam 5 menit terakhir; kosong jika tidak RUNNING.
     pub active_clients: Option<usize>,
+    /// Kondisi RAM dan CPU nyata dari /proc; kolom kosong jika tidak bisa dibaca.
+    pub resources: crate::monitor::Resources,
 }
 
 struct Inner {
@@ -176,6 +178,7 @@ impl ServerEngine {
             state: g.state,
             addr: self.addr.to_string(),
             last_error: g.last_error.clone(),
+            resources: crate::monitor::sample(),
             uptime_secs: match g.state {
                 ServerState::Running => g.started.map(|t| t.elapsed().as_secs()),
                 _ => None,
