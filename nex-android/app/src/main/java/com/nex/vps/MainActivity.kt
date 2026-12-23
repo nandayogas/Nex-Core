@@ -155,6 +155,7 @@ fun ServerScreen() {
     var showDb by remember { mutableStateOf(false) }
     var showSecurity by remember { mutableStateOf(false) }
     var showPhotos by remember { mutableStateOf(false) }
+    var showSystem by remember { mutableStateOf(false) }
 
     LanDiscovery(
         active = lan && lanIp != null && uptime != null,
@@ -263,6 +264,21 @@ fun ServerScreen() {
     }
 
     // Layar penuh untuk alat yang dibuka dari tab Cloud dan Tools.
+    if (showSystem) {
+        SystemScreen(
+            serverState = state,
+            device = device,
+            uptimeSecs = uptime,
+            cpuPercent = cpuPercent,
+            ramTotalMb = ramTotalMb,
+            ramAvailableMb = ramAvailableMb,
+            batteryPercent = batteryPercent,
+            charging = charging,
+            tempC = tempC,
+            onBack = { showSystem = false },
+        )
+        return
+    }
     if (showFiles) {
         FileManagerScreen(base = addr, onBack = { showFiles = false })
         return
@@ -296,6 +312,7 @@ fun ServerScreen() {
     val menuScope = androidx.compose.runtime.rememberCoroutineScope()
     val menu = listOf(
         DrawerEntry("Dashboard", tab == NexTab.HOME) { tab = NexTab.HOME },
+        DrawerEntry("System", false) { showSystem = true },
         DrawerEntry("Cloud Storage", tab == NexTab.CLOUD) { tab = NexTab.CLOUD },
         DrawerEntry("File Manager", false) { showFiles = true },
         DrawerEntry("Foto", false) { showPhotos = true },
