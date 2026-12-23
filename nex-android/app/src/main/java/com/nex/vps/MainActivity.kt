@@ -125,6 +125,11 @@ fun ServerScreen() {
     var showDb by remember { mutableStateOf(false) }
     var showSecurity by remember { mutableStateOf(false) }
 
+    LanDiscovery(
+        active = lan && lanIp != null && uptime != null,
+        port = addr.substringAfterLast(':').toIntOrNull() ?: 8080,
+    )
+
     fun refresh() {
         if (!NativeBridge.isLoaded) {
             state = "LIBRARY TIDAK DIMUAT"
