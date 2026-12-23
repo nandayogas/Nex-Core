@@ -122,6 +122,10 @@ impl AuthStore {
                  first_seen_ms INTEGER NOT NULL,
                  last_seen_ms INTEGER NOT NULL,
                  last_ip TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS auth_settings (
+                 key TEXT PRIMARY KEY,
+                 value TEXT NOT NULL
              );",
         )?;
         ensure_session_device_column(&conn)?;
@@ -555,7 +559,13 @@ impl AuthStore {
     ) -> Result<String, AuthError> {
         validate_device_key(device_key)?;
         self.verify_password(password, client)?;
-        let (id, status) = self.register_device(device_key, device_name, client)?;
+        let (id, mut status) = self.register_device(device_key, device_name, client)?;
+        // Jika persetujuan dimatikan, perangkat yang menunggu langsung disetujui.
+        // Perangkat yang sudah dicabut tetap diblokir.
+        if status == DeviceStatus::Pending && !self.device_approval_required()? {
+            self.set_device_status(id, DeviceStatus::Approved)?;
+            status = DeviceStatus::Approved;
+        }
         match status {
             DeviceStatus::Approved => self.issue_session(Some(id)),
             DeviceStatus::Pending => Err(AuthError::DevicePending),
@@ -647,5 +657,30 @@ impl AuthStore {
             .map_err(internal)?;
         }
         Ok(changed > 0)
+    }
+
+    /// Apakah perangkat baru harus disetujui dulu. Nilai awal: wajib, supaya perilaku aman.
+    pub fn device_approval_required(&self) -> Result<bool, AuthError> {
+        let conn = self.conn();
+        let value: Option<String> = conn
+            .query_row(
+                "SELECT value FROM auth_settings WHERE key = 'device_approval'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(internal)?;
+        Ok(value.as_deref() != Some("off"))
+    }
+
+    pub fn set_device_approval_required(&self, required: bool) -> Result<(), AuthError> {
+        let conn = self.conn();
+        conn.execute(
+            "INSERT INTO auth_settings (key, value) VALUES ('device_approval', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![if required { "on" } else { "off" }],
+        )
+        .map_err(internal)?;
+        Ok(())
     }
 }

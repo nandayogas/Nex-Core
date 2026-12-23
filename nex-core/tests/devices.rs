@@ -135,3 +135,45 @@ fn unknown_device_id_reports_not_found() {
     assert!(!a.set_device_status(999, DeviceStatus::Approved).unwrap());
     assert!(!a.set_device_status(999, DeviceStatus::Revoked).unwrap());
 }
+
+#[test]
+fn approval_is_required_by_default() {
+    let a = store();
+    assert!(a.device_approval_required().unwrap());
+}
+
+#[test]
+fn turning_approval_off_lets_new_devices_log_in_directly() {
+    let a = store();
+    a.set_device_approval_required(false).unwrap();
+    let token = a
+        .login_device("rahasia123", LAN_IP, KEY_A, "Laptop Rina")
+        .unwrap();
+    assert!(a.validate(&token));
+    assert_eq!(a.list_devices().unwrap()[0].status, "approved");
+}
+
+#[test]
+fn revoked_device_stays_blocked_even_when_approval_is_off() {
+    let a = store();
+    let _ = a.login_device("rahasia123", LAN_IP, KEY_A, "Laptop");
+    let id = a.list_devices().unwrap()[0].id;
+    a.set_device_status(id, DeviceStatus::Revoked).unwrap();
+
+    a.set_device_approval_required(false).unwrap();
+    assert_eq!(
+        a.login_device("rahasia123", LAN_IP, KEY_A, "Laptop"),
+        Err(AuthError::DeviceRevoked)
+    );
+}
+
+#[test]
+fn turning_approval_back_on_makes_new_devices_pending_again() {
+    let a = store();
+    a.set_device_approval_required(false).unwrap();
+    a.set_device_approval_required(true).unwrap();
+    assert_eq!(
+        a.login_device("rahasia123", LAN_IP, KEY_B, "Tablet"),
+        Err(AuthError::DevicePending)
+    );
+}

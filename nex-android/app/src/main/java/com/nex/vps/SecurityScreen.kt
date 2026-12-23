@@ -2,6 +2,9 @@ package com.nex.vps
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Switch
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +37,8 @@ private class SecurityData(
     val sessions: List<JSONObject>,
     val clients: List<JSONObject>,
     val shares: List<JSONObject>,
-    val devices: List<JSONObject>
+    val devices: List<JSONObject>,
+    val approvalRequired: Boolean
 )
 
 private fun secCall(base: String, token: String, method: String, path: String, body: JSONObject? = null): JSONObject {
@@ -86,11 +90,13 @@ fun SecurityScreen(base: String, onBack: () -> Unit) {
             try {
                 data = withContext(Dispatchers.IO) {
                     action?.invoke()
+                    val devicesJson = secCall(base, t, "GET", "/api/devices")
                     SecurityData(
                         listOf(secCall(base, t, "GET", "/api/sessions"), "sessions"),
                         listOf(secCall(base, t, "GET", "/api/clients"), "clients"),
                         listOf(secCall(base, t, "GET", "/api/shares"), "shares"),
-                        listOf(secCall(base, t, "GET", "/api/devices"), "devices")
+                        listOf(devicesJson, "devices"),
+                        devicesJson.optBoolean("approval_required", true)
                     )
                 }
             } catch (e: ApiException) {
@@ -146,7 +152,17 @@ fun SecurityScreen(base: String, onBack: () -> Unit) {
         data?.let { d ->
 
         Text("Perangkat", color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
-        Text("Perangkat lain di Wi-Fi harus disetujui di sini sebelum bisa login.", color = NexColors.TextSecondary)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Wajibkan persetujuan", color = NexColors.TextPrimary, modifier = Modifier.weight(1f))
+            Switch(checked = d.approvalRequired, enabled = !busy, onCheckedChange = { wanted ->
+                load(current) { secCall(base, current, "POST", "/api/devices/policy", JSONObject().put("approval_required", wanted)) }
+            })
+        }
+        Text(
+            if (d.approvalRequired) "Perangkat lain di Wi-Fi harus disetujui di sini sebelum bisa login."
+            else "Perangkat baru di Wi-Fi bisa langsung login. Perangkat yang dicabut tetap diblokir.",
+            color = NexColors.TextSecondary
+        )
         if (d.devices.isEmpty()) Text("Belum ada perangkat yang mencoba login.", color = NexColors.TextSecondary)
         d.devices.forEach { dev ->
             val id = dev.getLong("id")

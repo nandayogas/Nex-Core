@@ -1221,8 +1221,38 @@ struct DeviceRef {
 }
 
 async fn devices_list(_auth: SessionOnly, State(engine): State<ServerEngine>) -> Response {
-    match engine.auth().list_devices() {
-        Ok(devices) => Json(json!({ "devices": devices })).into_response(),
+    let devices = engine.auth().list_devices();
+    let required = engine.auth().device_approval_required();
+    match (devices, required) {
+        (Ok(devices), Ok(required)) => Json(json!({
+            "devices": devices,
+            "approval_required": required
+        }))
+        .into_response(),
+        (Err(e), _) | (_, Err(e)) => session_failure(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct ApprovalPolicy {
+    approval_required: bool,
+}
+
+/// Saklar persetujuan hanya bisa diubah dari HP server, sama seperti persetujuan perangkat.
+async fn devices_policy(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Json(req): Json<ApprovalPolicy>,
+) -> Response {
+    if !is_same_device(peer.ip(), engine.addr().ip()) {
+        return error_response(
+            StatusCode::FORBIDDEN,
+            "pengaturan persetujuan hanya bisa diubah dari HP yang menjalankan server",
+        );
+    }
+    match engine.auth().set_device_approval_required(req.approval_required) {
+        Ok(()) => Json(json!({ "approval_required": req.approval_required })).into_response(),
         Err(e) => session_failure(e),
     }
 }
@@ -1312,6 +1342,7 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/devices", get(devices_list))
         .route("/api/devices/approve", post(devices_approve))
         .route("/api/devices/revoke", post(devices_revoke))
+        .route("/api/devices/policy", post(devices_policy))
         .layer(middleware::from_fn_with_state(engine.clone(), host_router))
         .layer(middleware::from_fn_with_state(engine.clone(), service_gate))
         .layer(middleware::from_fn_with_state(engine.clone(), record_requests))
