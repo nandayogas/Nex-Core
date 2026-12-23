@@ -462,6 +462,7 @@ fun SettingsTab(device: DeviceInfo?, diag: Diagnostics?, logs: String, versionNa
     }
     if (open == "diag") {
         NexCard { DiagnosticsSection(diag) }
+        BatteryReliabilityCard()
     }
 
     SettingsRow(NexIcon.FILE, "Log server", "Riwayat engine terbaru", open == "logs") {
@@ -528,7 +529,7 @@ private fun IpAddressCard() {
     LaunchedEffect(Unit) {
         while (true) {
             ip = LanAddress.wifiIpv4()
-            delay(5000)
+            PowerPolicy.pace(5000)
         }
     }
     NexCard(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -579,7 +580,7 @@ private fun TrafficTodayCard() {
                     upToday = tx - baseTx
                 }
             }
-            delay(5000)
+            PowerPolicy.pace(5000)
         }
     }
 
@@ -619,4 +620,41 @@ private fun formatBytes(b: Long): String = when {
     b < 1024L * 1024 -> "%.1f KB".format(b / 1024.0)
     b < 1024L * 1024 * 1024 -> "%.1f MB".format(b / (1024.0 * 1024))
     else -> "%.2f GB".format(b / (1024.0 * 1024 * 1024))
+}
+
+/**
+ * Keandalan layanan latar belakang. Android bisa menghentikan proses saat layar mati lama
+ * jika aplikasi dibatasi optimasi baterai. Kartu ini menunjukkan status itu dan membuka pengaturannya.
+ */
+@Composable
+fun BatteryReliabilityCard() {
+    val context = LocalContext.current
+    fun unrestricted(): Boolean {
+        val pm = context.getSystemService(android.os.PowerManager::class.java)
+        return pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+    var ok by remember { mutableStateOf(unrestricted()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            ok = unrestricted()
+            PowerPolicy.pace(5000)
+        }
+    }
+    NexCard(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Keandalan server", color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (ok) "Optimasi baterai: tidak membatasi NEX VPS. Server lebih stabil saat layar mati."
+            else "Optimasi baterai: NEX VPS dibatasi sistem. Server bisa berhenti saat layar mati lama.",
+            color = if (ok) NexColors.Online else NexColors.Folder,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (!ok) {
+            OutlinedButton(onClick = {
+                context.startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }) { Text("Buka pengaturan baterai") }
+        }
+    }
 }

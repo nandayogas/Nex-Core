@@ -59,10 +59,11 @@
 - [ ] HTTPS
 - [ ] Security Center di Android
 
-## Fase 8 — Optimasi adaptif (belum diaudit)
+## Fase 8 — Optimasi adaptif
 - [ ] Optimasi RAM dan CPU
-- [ ] Pemantauan suhu dan mode hemat baterai
-- [ ] Keandalan layanan latar belakang
+- [x] Pemantauan suhu dan mode hemat baterai (menunggu konfirmasi build)
+- [x] Keandalan layanan latar belakang: pembaruan melambat di latar belakang dan kartu optimasi baterai (menunggu konfirmasi build)
+- [ ] Optimasi RAM dan CPU: pembaruan adaptif sudah ada, profil nyata di perangkat belum
 - [ ] Tes di banyak perangkat
 
 ## Fase 9 — Rilis (belum diaudit)

@@ -51,6 +51,7 @@ fun DashboardScreen(
     val (label, color) = serverStateLabel(serverState)
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+        if (PowerPolicy.saverActive) SaverBanner()
         NexCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -100,7 +101,8 @@ fun DashboardScreen(
             MetricTile(
                 "CPU",
                 "—",
-                device?.let { "${it.cpuCores} core" } ?: "belum tersedia",
+                (device?.let { "${it.cpuCores} core" } ?: "belum tersedia") +
+                    (PowerPolicy.tempCelsius?.let { " · %.0f°C".format(it) } ?: ""),
                 Modifier.weight(1f),
             )
             val usedRam = device?.let { it.totalRamGb - it.availRamGb }
@@ -146,7 +148,7 @@ private fun NetworkTile(modifier: Modifier) {
         var lastTx = TrafficStats.getTotalTxBytes()
         var lastTime = System.nanoTime()
         while (true) {
-            delay(2000)
+            PowerPolicy.pace(2000)
             val rx = TrafficStats.getTotalRxBytes()
             val tx = TrafficStats.getTotalTxBytes()
             val now = System.nanoTime()
@@ -274,5 +276,23 @@ private fun ActivityCard(logs: String) {
                 Text(it, color = NexColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+}
+
+/** Pemberitahuan saat mode hemat aktif. Menyebut penyebabnya dengan angka nyata. */
+@Composable
+private fun SaverBanner() {
+    val reasons = buildList {
+        if (!PowerPolicy.charging && PowerPolicy.batteryPercent in 0..20) add("baterai ${PowerPolicy.batteryPercent}%")
+        PowerPolicy.tempCelsius?.let { if (it >= 42f) add("suhu %.0f°C".format(it)) }
+        if (PowerPolicy.thermalStatus >= 3) add("perangkat panas")
+    }
+    NexCard {
+        Text("Mode hemat aktif", color = NexColors.Folder, style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Pembaruan lebih jarang karena ${reasons.joinToString(", ")}. Server tetap berjalan.",
+            color = NexColors.TextSecondary,
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }

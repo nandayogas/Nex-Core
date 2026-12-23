@@ -60,8 +60,21 @@ class MainActivity : ComponentActivity() {
             askBatteryExemption()
         }
 
+    override fun onDestroy() {
+        PowerPolicy.stop(this)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PowerPolicy.start(this)
+        lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> PowerPolicy.foreground = true
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> PowerPolicy.foreground = false
+                else -> Unit
+            }
+        })
         // Database log harus di folder aplikasi yang pasti bisa ditulis.
         if (NativeBridge.isLoaded) {
             NativeBridge.nativeInit(File(filesDir, "nex.db").absolutePath)
@@ -176,7 +189,7 @@ fun ServerScreen() {
                 }
             }
             tick++
-            delay(2000)
+            PowerPolicy.pace(2000)
         }
     }
 
