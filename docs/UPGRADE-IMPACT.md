@@ -40,7 +40,9 @@ Dokumen ini dibuat dari audit read-only repo. Status diperbarui setiap fase sele
 - Menghapus folder `src/` di root yang tidak dipakai build.
 - `.gitignore` mengabaikan `*.jks`, `*.b64`, dan `keystore.properties`.
 - Menambah dokumen ini dan memperbarui `README.md`.
-- Belum dikerjakan: sinkronisasi versi (`Cargo.toml` 0.11.1, Android 0.6.0), dan verifikasi fitur lama di perangkat.
+- Sinkronisasi versi: Android `versionName` 0.11.1 (sama dengan `Cargo.toml`), `versionCode` 8.
+- Rate limit per IP (`src/ratelimit.rs`, 60 permintaan per menit) untuk `/api/auth/login`, `/api/auth/setup`, dan `/api/hub/pair/redeem`. Balasan HTTP 429. Tes di `tests/rate_limit.rs` dan unit test di `ratelimit.rs`.
+- Belum dikerjakan: verifikasi fitur lama di perangkat.
 
 ### Fase 2, Dashboard dan Adaptive Core (diterapkan, menunggu CI)
 
@@ -50,7 +52,8 @@ Dokumen ini dibuat dari audit read-only repo. Status diperbarui setiap fase sele
 - `web/index.html`: kartu CPU, RAM, tekanan, suhu dan baterai, serta grafik riwayat CPU.
 - `tests/dashboard.rs`: tes auth dan riwayat.
 - Tidak diubah di tahap ini: kode Android. Pengiriman baterai dari Android lewat JNI masih rencana, karena sysfs mungkin tidak terbaca dari sandbox aplikasi.
-- Belum dikerjakan: pemeriksaan kesehatan service yang benar-benar menyentuh listener (status service masih dari state engine), dan tindakan adaptif.
+- Health service: `GET /api/dashboard/health` mengembalikan `ok`, `down`, atau `stopped` per layanan (`src/http/mod.rs`, tes di `tests/dashboard.rs`). Listener diperiksa dengan TCP connect 500 ms, database dengan membaca koleksi KV. Status tidak mengubah state service.
+- Belum dikerjakan: pengiriman baterai dan suhu dari Android lewat JNI, `DashboardScreen.kt` memakai data backend, dan tindakan adaptif.
 
 ### Fase 3, Advanced NAS dan Storage (backend diterapkan, Android belum)
 

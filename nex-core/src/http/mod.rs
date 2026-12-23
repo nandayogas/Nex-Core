@@ -1005,6 +1005,7 @@ async fn api_docs(_auth: Authed) -> Json<serde_json::Value> {
             item("POST", "/api/auth/login", "publik", "body {\"password\":\"...\"}"),
             item("GET", "/api/status", "baca", "state engine"),
             item("GET", "/api/dashboard/metrics", "baca", "kondisi dan riwayat metrik"),
+            item("GET", "/api/dashboard/health", "baca", "status per layanan: ok, down, atau stopped"),
             item("GET", "/api/logs", "baca", "log server"),
             item("GET", "/api/requests", "baca", "200 request terakhir"),
             item("GET", "/api/storage", "baca", "pemakaian penyimpanan"),
@@ -1865,6 +1866,86 @@ async fn network_history(
     }
 }
 
+/// Status kesehatan per layanan. `ok` berarti listener TCP di alamat bind bisa dihubungi
+/// (atau database bisa dibaca), bukan jaminan tiap route berfungsi. `stopped` berarti
+/// layanan sengaja dimatikan. `down` berarti seharusnya jalan tapi gagal diperiksa.
+#[derive(Serialize)]
+struct ServiceHealth {
+    id: &'static str,
+    label: &'static str,
+    enabled: bool,
+    status: &'static str,
+}
+
+/// Mencoba TCP connect ke listener. Alamat `0.0.0.0` diganti loopback.
+async fn listener_reachable(addr: SocketAddr) -> bool {
+    let target = if addr.ip().is_unspecified() {
+        SocketAddr::new(std::net::Ipv4Addr::LOCALHOST.into(), addr.port())
+    } else {
+        addr
+    };
+    matches!(
+        tokio::time::timeout(
+            Duration::from_millis(500),
+            tokio::net::TcpStream::connect(target),
+        )
+        .await,
+        Ok(Ok(_))
+    )
+}
+
+async fn dashboard_health(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    let server_up = engine.state().await == ServerState::Running;
+    let listener_up = server_up && listener_reachable(engine.addr()).await;
+    let db_ok = engine.kv().collections().is_ok();
+    let items: Vec<ServiceHealth> = engine
+        .services()
+        .list()
+        .into_iter()
+        .map(|(id, enabled)| {
+            let status = match id {
+                ServiceId::Database => {
+                    if db_ok { "ok" } else { "down" }
+                }
+                _ if !enabled => "stopped",
+                _ => {
+                    if listener_up { "ok" } else { "down" }
+                }
+            };
+            ServiceHealth {
+                id: id.key(),
+                label: id.label(),
+                enabled,
+                status,
+            }
+        })
+        .collect();
+    Json(json!({ "services": items })).into_response()
+}
+
+/// Membatasi laju endpoint login, setup, dan redeem pairing per IP.
+async fn rate_limit(req: Request, next: Next) -> Response {
+    let guarded = matches!(
+        req.uri().path(),
+        "/api/auth/login" | "/api/auth/setup" | "/api/hub/pair/redeem"
+    );
+    if guarded {
+        if let Some(ConnectInfo(peer)) = req.extensions().get::<ConnectInfo<SocketAddr>>() {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            if !crate::ratelimit::allow(&peer.ip().to_string(), now) {
+                return error_response(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "terlalu banyak permintaan, coba lagi sebentar",
+                );
+            }
+        }
+    }
+    next.run(req).await
+}
+
 pub fn router(engine: ServerEngine) -> Router {
     Router::new()
         .route("/", get(dashboard))
@@ -1875,6 +1956,7 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/auth/logout", post(auth_logout))
         .route("/api/status", get(status))
         .route("/api/dashboard/metrics", get(dashboard_metrics))
+        .route("/api/dashboard/health", get(dashboard_health))
         .route("/api/storage/search", get(storage_search))
         .route("/api/storage/analytics", get(storage_analytics))
         .route("/api/storage/move", post(storage_move))
@@ -1930,6 +2012,7 @@ pub fn router(engine: ServerEngine) -> Router {
         .layer(middleware::from_fn_with_state(engine.clone(), host_router))
         .layer(middleware::from_fn_with_state(engine.clone(), service_gate))
         .layer(middleware::from_fn_with_state(engine.clone(), record_requests))
+        .layer(middleware::from_fn(rate_limit))
         .with_state(engine)
 }
 

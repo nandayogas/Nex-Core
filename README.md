@@ -36,9 +36,10 @@ Sesuai PRD, fase dikerjakan berurutan. Status di bawah sesuai isi kode saat ini.
 - Lima kali salah password berturut-turut dari satu IP mengunci login dari IP itu selama 60 detik.
 - Sesi berlaku 12 jam dan bisa dicabut lewat logout.
 - Setup admin hanya bisa dilakukan dari perangkat server (loopback atau IP bind).
+- Login, setup, dan redeem pairing dibatasi 60 permintaan per menit per IP (HTTP 429).
 - Situs yang di-host berjalan di sandbox, jadi tidak bisa memakai `localStorage` atau cookie milik server.
 
-- Fase 2, dashboard: CPU, RAM tersedia, tekanan, suhu, dan baterai dari engine. Data juga ada di `GET /api/dashboard/metrics` bersama riwayat 2 menit terakhir (di memori). Dashboard web menampilkan kartu ini dan grafik riwayat CPU. Suhu dan baterai hanya terisi jika sysfs bisa dibaca.
+- Fase 2, dashboard: CPU, RAM tersedia, tekanan, suhu, dan baterai dari engine. Health per layanan ada di `GET /api/dashboard/health` (ok, down, stopped). Data juga ada di `GET /api/dashboard/metrics` bersama riwayat 2 menit terakhir (di memori). Dashboard web menampilkan kartu ini dan grafik riwayat CPU. Suhu dan baterai hanya terisi jika sysfs bisa dibaca.
 - Fase 3, backend storage: pencarian nama (`GET /api/storage/search`), analitik ukuran per folder (`GET /api/storage/analytics`), pindah file atau folder (`POST /api/storage/move`). Link sharing sekarang disimpan di database dan tetap ada setelah server berhenti. Link hanya untuk membaca, dan token hanya disimpan dalam bentuk hash.
 - Fase 4, backend foto: unggah foto (`POST /api/photo/upload?album=&name=`) dengan cek tipe gambar, deteksi duplikat berdasarkan SHA-256, dan versi lama jika nama sama dengan isi berbeda (maksimal 3 versi). Ada daftar (`/api/photo/list`), unduhan (`/api/photo/file`), dan pemulihan versi (`/api/photo/restore`). Galeri di Android belum ada.
 - Fase 5, backend jaringan: daftar NEX lain (`/api/hub/nodes`, hanya alamat dan nama, token tidak disimpan di server), pairing dengan kode 6 digit yang berlaku 2 menit (`/api/hub/pair`, lalu `/api/hub/pair/redeem` menghasilkan token baca saja), dan riwayat request per jam (`/api/network/history`, 7 hari). Layar hub dan penemuan di LAN di Android belum ada.
@@ -81,3 +82,11 @@ Tes engine Rust:
     CARGO_BUILD_JOBS=1 cargo test
 
 Build APK dilakukan otomatis oleh `.github/workflows/build.yml`.
+
+## Status pengerjaan terakhir
+
+Rincian lengkap, daftar yang belum dikerjakan, dan langkah berikutnya ada di `docs/HANDOFF.md`. Ringkasnya:
+
+- Selesai di kode (belum diverifikasi CI dan perangkat): rate limit per IP, health per layanan, sinkron versi Android 0.11.1.
+- Belum: pengiriman baterai dan suhu dari Android (JNI), layar Android untuk Fase 3 sampai 5, WorkManager dan galeri foto, browse NEX di LAN, dedup foto dua tahap.
+- Fase 6 sampai 12 belum dimulai. Sesuai PRD, setiap fase menunggu persetujuan.

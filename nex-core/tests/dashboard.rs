@@ -68,3 +68,52 @@ async fn history_is_throttled_to_one_point_per_gap() {
     engine.snapshot().await;
     assert_eq!(engine.history().len(), 1);
 }
+
+#[tokio::test]
+async fn health_endpoint_reports_each_service_and_disabled_state() {
+    use nex_core::services::ServiceId;
+
+    let engine = ServerEngine::new(addr(18163));
+    engine.auth().setup("rahasia123").unwrap();
+    let token = engine.auth().login("rahasia123").unwrap();
+    engine.start().await.unwrap();
+
+    let (code, _) = request(18163, "/api/dashboard/health", None).await;
+    assert_eq!(code, 401);
+
+    let (code, body) = request(18163, "/api/dashboard/health", Some(&token)).await;
+    assert_eq!(code, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let items = v["services"].as_array().unwrap();
+    assert_eq!(items.len(), 5);
+    let status_of = |id: &str| {
+        items
+            .iter()
+            .find(|i| i["id"] == id)
+            .unwrap()["status"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(status_of("database"), "ok");
+    assert_eq!(status_of("web_server"), "ok");
+    assert_eq!(status_of("api_server"), "ok");
+
+    engine
+        .services()
+        .set_enabled(ServiceId::FileServer, false)
+        .unwrap();
+    let (_, body) = request(18163, "/api/dashboard/health", Some(&token)).await;
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let file = v["services"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "file_server")
+        .unwrap()
+        .clone();
+    assert_eq!(file["status"], "stopped");
+    assert_eq!(file["enabled"], false);
+
+    engine.stop().await.unwrap();
+}
