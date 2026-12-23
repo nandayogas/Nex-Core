@@ -52,6 +52,22 @@ Dokumen ini dibuat dari audit read-only repo. Status diperbarui setiap fase sele
 - Tidak diubah di tahap ini: kode Android. Pengiriman baterai dari Android lewat JNI masih rencana, karena sysfs mungkin tidak terbaca dari sandbox aplikasi.
 - Belum dikerjakan: pemeriksaan kesehatan service yang benar-benar menyentuh listener (status service masih dari state engine), dan tindakan adaptif.
 
-### Fase 3 sampai 12
+### Fase 3, Advanced NAS dan Storage (backend diterapkan, Android belum)
+
+- `storage/mod.rs`: `search` (rekursif, tanpa huruf besar kecil, dibatasi hasil dan jumlah entri), `analytics` (ukuran per isi folder, rekursif), dan `usage_bytes` memakai fungsi hitung yang sama.
+- `shares.rs`: link disimpan di SQLite (tabel `storage_shares`, migrasi aditif). Token disimpan sebagai hash SHA-256. Hanya mode baca.
+- `http/mod.rs`: route baru `GET /api/storage/search`, `GET /api/storage/analytics`, `POST /api/storage/move`. Pindah memakai `rename` yang sudah ada.
+- `tests/phase3.rs`: tes search, analitik, pindah, dan link yang bertahan setelah database dibuka ulang.
+- Belum dikerjakan: tombol pindah dan panel analitik di Android, pencarian di Android memakai endpoint baru, dan storage eksternal lewat SAF.
+
+### Fase 4, Photo Backup dan Recovery (backend diterapkan, Android belum)
+
+- `photos.rs`: metadata foto di SQLite (tabel `photo_items` dan `photo_versions`, migrasi aditif). Validasi nama dan album, deteksi tipe lewat byte pertama (JPEG, PNG, GIF, WEBP, HEIC), dan batas 3 versi per foto.
+- `http/mod.rs`: route `POST /api/photo/upload`, `GET /api/photo/list`, `GET /api/photo/file`, `GET /api/photo/versions`, `POST /api/photo/restore`. Upload di-stream sambil dihitung SHA-256-nya.
+- Duplikat: isi sama dengan foto lain dijawab `duplicate` dan tidak disimpan. Nama sama dengan isi berbeda menjadi `versioned`.
+- `tests/photos.rs`: tes store, batas versi, upload, duplikat, penolakan non-gambar, dan wajib login.
+- Belum dikerjakan: galeri dan album di Android, worker WorkManager, dan MediaStore untuk impor manual.
+
+### Fase 5 sampai 12
 
 Belum dimulai. Menunggu persetujuan per fase.

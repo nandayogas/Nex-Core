@@ -86,6 +86,7 @@ pub struct ServerEngine {
     services: Arc<ServiceStore>,
     requests: Arc<RequestLog>,
     shares: Arc<crate::shares::ShareStore>,
+    photos: Arc<crate::photos::PhotoStore>,
     kv: Arc<KvStore>,
     shutdown_tx: broadcast::Sender<()>,
     /// Jika true, server melayani HTTPS dengan sertifikat self-signed. Default: HTTP.
@@ -131,6 +132,7 @@ impl ServerEngine {
         );
         engine.kv = Arc::new(KvStore::open(path)?);
         engine.shares = Arc::new(crate::shares::ShareStore::open(path)?);
+        engine.photos = Arc::new(crate::photos::PhotoStore::open(path)?);
         engine.tls_dir = path.parent().unwrap_or(Path::new(".")).join("tls");
         Ok(engine)
     }
@@ -175,6 +177,7 @@ impl ServerEngine {
             services: Arc::new(services),
             requests: Arc::new(RequestLog::default()),
             shares: Arc::default(),
+            photos: Arc::default(),
             kv: Arc::new(KvStore::in_memory().expect("gagal membuat database in-memory")),
             shutdown_tx: broadcast::channel(4).0,
             tls: false,
@@ -259,6 +262,11 @@ impl ServerEngine {
     /// Log request HTTP di memori.
     pub fn shares(&self) -> &crate::shares::ShareStore {
         &self.shares
+    }
+
+    /// Metadata foto backup (Phase 4).
+    pub fn photos(&self) -> &crate::photos::PhotoStore {
+        &self.photos
     }
 
     pub fn requests(&self) -> &RequestLog {

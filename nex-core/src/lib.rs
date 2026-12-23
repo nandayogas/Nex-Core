@@ -9,6 +9,7 @@ pub mod jni_bridge;
 pub mod kv;
 pub mod logs;
 pub mod monitor;
+pub mod photos;
 pub mod requests;
 pub mod services;
 pub mod shares;

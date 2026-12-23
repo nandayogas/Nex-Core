@@ -26,6 +26,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use tracing::error;
 use futures_util::StreamExt;
 use tokio::io::AsyncWriteExt;
@@ -1392,6 +1393,350 @@ async fn storage_move(
     }
 }
 
+#[derive(Deserialize)]
+struct PhotoUploadQuery {
+    #[serde(default)]
+    album: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct PhotoListQuery {
+    #[serde(default)]
+    album: String,
+    #[serde(default)]
+    q: String,
+    #[serde(default = "default_photo_limit")]
+    limit: i64,
+}
+
+fn default_photo_limit() -> i64 {
+    100
+}
+
+#[derive(Deserialize)]
+struct PhotoIdQuery {
+    id: i64,
+}
+
+#[derive(Deserialize)]
+struct PhotoRestoreQuery {
+    id: i64,
+    version: i64,
+}
+
+fn photo_now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn photo_db_error() -> Response {
+    error_response(StatusCode::INTERNAL_SERVER_ERROR, "database foto gagal")
+}
+
+/// Memindahkan file lama ke folder versi. Mengembalikan path absolut tujuannya.
+async fn move_to_version(
+    engine: &ServerEngine,
+    target: &std::path::Path,
+    version_rel: &str,
+) -> Result<std::path::PathBuf, StorageError> {
+    let version_abs = engine.storage().resolve(version_rel)?;
+    if let Some(dir) = version_abs.parent() {
+        tokio::fs::create_dir_all(dir)
+            .await
+            .map_err(|e| StorageError::Io(e.to_string()))?;
+    }
+    tokio::fs::rename(target, &version_abs)
+        .await
+        .map_err(|e| StorageError::Io(e.to_string()))?;
+    Ok(version_abs)
+}
+
+/// Menghapus file versi yang sudah dibuang dari database.
+fn remove_version_files(engine: &ServerEngine, rels: &[String]) {
+    for rel in rels {
+        if let Ok(p) = engine.storage().resolve(rel) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+/// `POST /api/photo/upload?album=...&name=...`: unggah satu foto.
+/// Hasil: `created`, `unchanged`, `duplicate` (isi sama dengan foto lain), atau `versioned`
+/// (nama sama, isi berbeda; versi lama disimpan).
+async fn photo_upload(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<PhotoUploadQuery>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    if crate::monitor::ram_critical() {
+        return error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "RAM perangkat hampir habis, unggahan ditunda",
+        );
+    }
+    if !crate::photos::valid_album(&q.album) || !crate::photos::valid_file_name(&q.name) {
+        return error_response(StatusCode::BAD_REQUEST, "album atau nama file tidak valid");
+    }
+    let rel = format!("{}/{}/{}", crate::photos::PHOTO_DIR, q.album, q.name);
+    let target = match engine.storage().resolve(&rel) {
+        Ok(p) => p,
+        Err(e) => return storage_error(e),
+    };
+    if target
+        .symlink_metadata()
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return storage_error(StorageError::InvalidPath);
+    }
+    if let Some(dir) = target.parent() {
+        if let Err(e) = tokio::fs::create_dir_all(dir).await {
+            return storage_error(StorageError::Io(e.to_string()));
+        }
+    }
+
+    let declared = headers
+        .get(CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if declared.is_some_and(|n| n > MAX_UPLOAD_BYTES) {
+        return storage_error(StorageError::TooLarge);
+    }
+
+    let part = target.with_file_name(format!(
+        ".photo-{}{}",
+        crate::auth::random_token(),
+        crate::storage::PART_SUFFIX
+    ));
+    let _guard = PartGuard(part.clone());
+    let mut file = match tokio::fs::File::create(&part).await {
+        Ok(f) => f,
+        Err(e) => return storage_error(StorageError::Io(e.to_string())),
+    };
+
+    let mut stream = Box::pin(body.into_data_stream());
+    let mut hasher = Sha256::new();
+    let mut head: Vec<u8> = Vec::with_capacity(16);
+    let mut written: u64 = 0;
+    let outcome: Result<(), StorageError> = loop {
+        match stream.next().await {
+            None => break Ok(()),
+            Some(Err(e)) => {
+                error!(error = %e, "unggah foto terputus");
+                break Err(StorageError::Aborted);
+            }
+            Some(Ok(chunk)) => {
+                written += chunk.len() as u64;
+                if written > MAX_UPLOAD_BYTES {
+                    break Err(StorageError::TooLarge);
+                }
+                if head.len() < 16 {
+                    let take = (16 - head.len()).min(chunk.len());
+                    head.extend_from_slice(&chunk[..take]);
+                }
+                hasher.update(&chunk);
+                if let Err(e) = file.write_all(&chunk).await {
+                    break Err(StorageError::Io(e.to_string()));
+                }
+            }
+        }
+    };
+    let outcome = match outcome {
+        Ok(()) => file.flush().await.map_err(|e| StorageError::Io(e.to_string())),
+        Err(e) => Err(e),
+    };
+    drop(file);
+    if let Err(e) = outcome {
+        return storage_error(e);
+    }
+    if crate::photos::sniff(&head).is_none() {
+        return error_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "file bukan gambar yang didukung",
+        );
+    }
+
+    let sha = crate::photos::hex(&hasher.finalize());
+    let store = engine.photos();
+    let dup = match store.by_sha(&sha) {
+        Ok(v) => v,
+        Err(_) => return photo_db_error(),
+    };
+    if let Some(d) = dup {
+        if d.path != rel {
+            return (
+                StatusCode::OK,
+                Json(json!({ "status": "duplicate", "of": d.path })),
+            )
+                .into_response();
+        }
+    }
+    let existing = match store.by_path(&rel) {
+        Ok(v) => v,
+        Err(_) => return photo_db_error(),
+    };
+    let now = photo_now_ms();
+
+    match existing {
+        None => {
+            if let Err(e) = engine.storage().commit_upload(&part, &target) {
+                return storage_error(e);
+            }
+            if store.insert(&rel, &sha, written, now).is_err() {
+                return photo_db_error();
+            }
+            (
+                StatusCode::CREATED,
+                Json(json!({ "status": "created", "path": rel, "size": written })),
+            )
+                .into_response()
+        }
+        Some(cur) if cur.sha256 == sha => (
+            StatusCode::OK,
+            Json(json!({ "status": "unchanged", "path": rel })),
+        )
+            .into_response(),
+        Some(cur) => {
+            let version_rel = format!(
+                "{}/{}-{}.{}",
+                crate::photos::VERSION_DIR,
+                cur.id,
+                now,
+                crate::photos::extension_of(&q.name)
+            );
+            let version_abs = match move_to_version(&engine, &target, &version_rel).await {
+                Ok(p) => p,
+                Err(e) => return storage_error(e),
+            };
+            if let Err(e) = engine.storage().commit_upload(&part, &target) {
+                // Kembalikan file lama supaya foto tidak hilang.
+                let _ = tokio::fs::rename(&version_abs, &target).await;
+                return storage_error(e);
+            }
+            let removed = match store.add_version(cur.id, &version_rel, &cur.sha256, cur.size, now) {
+                Ok(r) => r,
+                Err(_) => return photo_db_error(),
+            };
+            if store.replace_current(cur.id, &sha, written).is_err() {
+                return photo_db_error();
+            }
+            remove_version_files(&engine, &removed);
+            (
+                StatusCode::CREATED,
+                Json(json!({ "status": "versioned", "path": rel, "size": written })),
+            )
+                .into_response()
+        }
+    }
+}
+
+/// `GET /api/photo/list?album=...&q=...&limit=...`: daftar foto, terbaru di atas.
+async fn photo_list(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<PhotoListQuery>,
+) -> Response {
+    if !q.album.is_empty() && !crate::photos::valid_album(&q.album) {
+        return error_response(StatusCode::BAD_REQUEST, "album tidak valid");
+    }
+    match engine.photos().list(&q.album, &q.q, q.limit.clamp(1, 500)) {
+        Ok(items) => Json(json!({ "items": items })).into_response(),
+        Err(_) => photo_db_error(),
+    }
+}
+
+/// `GET /api/photo/file?id=...`: unduh foto asli.
+async fn photo_file(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<PhotoIdQuery>,
+) -> Response {
+    let item = match engine.photos().get(q.id) {
+        Ok(Some(i)) => i,
+        Ok(None) => return error_response(StatusCode::NOT_FOUND, "foto tidak ditemukan"),
+        Err(_) => return photo_db_error(),
+    };
+    match engine.storage().file_path(&item.path) {
+        Ok(p) => send_file(p).await,
+        Err(e) => storage_error(e),
+    }
+}
+
+/// `GET /api/photo/versions?id=...`: versi lama sebuah foto, terbaru di atas.
+async fn photo_versions(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<PhotoIdQuery>,
+) -> Response {
+    match engine.photos().versions(q.id) {
+        Ok(v) => Json(json!({ "versions": v })).into_response(),
+        Err(_) => photo_db_error(),
+    }
+}
+
+/// `POST /api/photo/restore?id=...&version=...`: jadikan versi tertentu sebagai isi foto.
+/// Isi yang sekarang disimpan sebagai versi baru, sehingga tidak ada yang hilang.
+async fn photo_restore(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<PhotoRestoreQuery>,
+) -> Response {
+    let store = engine.photos();
+    let cur = match store.get(q.id) {
+        Ok(Some(i)) => i,
+        Ok(None) => return error_response(StatusCode::NOT_FOUND, "foto tidak ditemukan"),
+        Err(_) => return photo_db_error(),
+    };
+    let ver = match store.version(q.version) {
+        Ok(Some(v)) if v.photo_id == cur.id => v,
+        Ok(_) => return error_response(StatusCode::NOT_FOUND, "versi tidak ditemukan"),
+        Err(_) => return photo_db_error(),
+    };
+    let cur_abs = match engine.storage().resolve(&cur.path) {
+        Ok(p) => p,
+        Err(e) => return storage_error(e),
+    };
+    let ver_abs = match engine.storage().resolve(&ver.version_path) {
+        Ok(p) => p,
+        Err(e) => return storage_error(e),
+    };
+
+    let now = photo_now_ms();
+    let new_version_rel = format!(
+        "{}/{}-{}.{}",
+        crate::photos::VERSION_DIR,
+        cur.id,
+        now,
+        crate::photos::extension_of(&cur.path)
+    );
+    let new_version_abs = match move_to_version(&engine, &cur_abs, &new_version_rel).await {
+        Ok(p) => p,
+        Err(e) => return storage_error(e),
+    };
+    if let Err(e) = tokio::fs::rename(&ver_abs, &cur_abs).await {
+        let _ = tokio::fs::rename(&new_version_abs, &cur_abs).await;
+        return storage_error(StorageError::Io(e.to_string()));
+    }
+
+    if store.remove_version(ver.id).is_err() {
+        return photo_db_error();
+    }
+    let removed = match store.add_version(cur.id, &new_version_rel, &cur.sha256, cur.size, now) {
+        Ok(r) => r,
+        Err(_) => return photo_db_error(),
+    };
+    if store.replace_current(cur.id, &ver.sha256, ver.size).is_err() {
+        return photo_db_error();
+    }
+    remove_version_files(&engine, &removed);
+    Json(json!({ "status": "restored", "id": cur.id, "version": ver.id })).into_response()
+}
+
 pub fn router(engine: ServerEngine) -> Router {
     Router::new()
         .route("/", get(dashboard))
@@ -1405,6 +1750,11 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/storage/search", get(storage_search))
         .route("/api/storage/analytics", get(storage_analytics))
         .route("/api/storage/move", post(storage_move))
+        .route("/api/photo/upload", post(photo_upload))
+        .route("/api/photo/list", get(photo_list))
+        .route("/api/photo/file", get(photo_file))
+        .route("/api/photo/versions", get(photo_versions))
+        .route("/api/photo/restore", post(photo_restore))
         .route("/api/logs", get(logs))
         .route("/api/files", get(files_list))
         .route("/api/storage", get(storage_usage))
