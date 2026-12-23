@@ -4,9 +4,32 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Penandatanganan rilis hanya aktif kalau CI menyediakan keystore lewat env.
+// Di komputer biasa (tanpa env) build rilis tetap jalan tanpa tanda tangan.
+val releaseKeystorePath: String? = System.getenv("NEX_KEYSTORE_PATH")
+
 android {
     namespace = "com.nex.vps"
     compileSdk = 34
+
+    signingConfigs {
+        if (releaseKeystorePath != null) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (releaseKeystorePath != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.nex.vps"
