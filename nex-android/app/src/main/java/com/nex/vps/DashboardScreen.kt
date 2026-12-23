@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nex.vps.ui.theme.NexColors
@@ -30,13 +31,13 @@ private const val NET_HISTORY = 30
 private const val WIDE_LAYOUT_DP = 640
 
 /**
- * Overview bergaya control room. Semua angka tetap berasal dari sumber nyata:
+ * Overview bergaya control room, mengikuti referensi desain. Semua angka dan grafik tetap nyata:
  * - Status, alamat, uptime, dan koneksi aktif dari engine.
  * - CPU, RAM, baterai, dan suhu dari engine (/api/status, kolom resources dan power).
- * - Storage dan jumlah core dari DeviceInfo. Riwayat RAM dikumpulkan dari sampel aplikasi.
+ * - Storage dan jumlah core dari DeviceInfo. Riwayat CPU, RAM, dan jaringan dikumpulkan dari
+ *   sampel aplikasi selama layar ini terbuka.
  * - Kecepatan jaringan dari TrafficStats.
  * Data yang belum bisa dibaca ditampilkan "—", tidak diisi angka tiruan.
- * Warna titik status menunjukkan level: hijau normal, amber peringatan, merah kritis.
  */
 @Composable
 fun DashboardScreen(
@@ -63,6 +64,16 @@ fun DashboardScreen(
     val busy = serverState == "STARTING" || serverState == "STOPPING"
     val (label, color) = serverStateLabel(serverState)
 
+    // Riwayat CPU dari sampel aplikasi. Hanya bertambah saat nilai baru datang.
+    val cpuHistory = remember { mutableStateListOf<Double>() }
+    LaunchedEffect(cpuPercent) {
+        cpuPercent?.let {
+            cpuHistory.add(it / 100.0)
+            if (cpuHistory.size > NET_HISTORY) cpuHistory.removeAt(0)
+        }
+    }
+    val net = rememberNetSampler()
+
     // RAM dari /proc lebih akurat. Jika belum tersedia, pakai data DeviceInfo.
     val usedRamGb: Double? = when {
         ramTotalMb != null && ramAvailableMb != null -> (ramTotalMb - ramAvailableMb) / 1024.0
@@ -81,23 +92,49 @@ fun DashboardScreen(
     } else {
         null
     }
+    val storageSub = when {
+        device == null -> ""
+        storagePercent == null -> "dari %.1f GB".format(device.storageTotalGb)
+        else -> "%.0f%% · dari %.1f GB".format(storagePercent, device.storageTotalGb)
+    }
 
     val uptimeText = uptimeSecs?.let { "%02d:%02d:%02d".format(it / 3600, it % 3600 / 60, it % 60) } ?: "—"
     val cpuSub = (device?.let { "${it.cpuCores} core" } ?: "belum tersedia") +
         (tempC?.let { " · %.0f°C".format(it) } ?: "")
+    val batteryValue = batteryPercent?.let { "$it%" } ?: "—"
+    val batterySub = when (charging) {
+        true -> "sedang dicas"
+        false -> "tidak dicas"
+        null -> "belum tersedia"
+    }
+    val tempValue = tempC?.let { "%.1f°C".format(it) } ?: "—"
+    val tempSub = if (tempC != null) "sensor perangkat" else "belum tersedia"
+    val health = healthOf(serverState, lastError, serverMode, PowerPolicy.saverActive)
 
     // Bagian-bagian Overview. Dipakai ulang di tata letak ponsel dan tablet.
     val hero: @Composable () -> Unit = {
-        NexCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        NexCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Text(
+                    "NEX HOME SERVER",
+                    color = NexColors.TextPrimary,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    "Your Android, Your Private Server.",
+                    color = NexColors.TextSecondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                )
                 ServerIllustration(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(150.dp),
+                        .height(170.dp),
                     active = running,
                 )
                 StatusPill(label, color)
@@ -117,31 +154,23 @@ fun DashboardScreen(
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                StatChip(
-                    title = "Uptime",
-                    value = uptimeText,
-                    sub = if (uptimeSecs != null) "sejak Start" else "server mati",
-                    modifier = Modifier.weight(1f),
-                )
-                StatChip(
-                    title = "Koneksi aktif",
-                    value = activeClients?.toString() ?: "—",
-                    sub = if (activeClients != null) "IP, 5 menit terakhir" else "server mati",
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
+    }
+
+    val healthCard: @Composable () -> Unit = {
+        HealthCard(health)
     }
 
     val metrics: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            RingTile(
+            MetricTile(
                 title = "CPU",
-                percent = cpuPercent,
-                centerText = cpuPercent?.let { "%.0f%%".format(it) } ?: "—",
+                value = cpuPercent?.let { "%.0f%%".format(it) } ?: "—",
                 sub = cpuSub,
                 modifier = Modifier.weight(1f),
+                spark = cpuHistory.toList(),
+                sparkMax = 1.0,
+                dot = usageColor(cpuPercent),
             )
             MetricTile(
                 title = "RAM",
@@ -157,32 +186,59 @@ fun DashboardScreen(
             MetricTile(
                 title = "Storage",
                 value = usedStorage?.let { "%.1f GB".format(it) } ?: "—",
-                sub = device?.let { "dari %.1f GB".format(it.storageTotalGb) } ?: "",
+                sub = storageSub,
                 modifier = Modifier.weight(1f),
                 dot = usageColor(storagePercent),
             )
-            NetworkTile(Modifier.weight(1f))
+            MetricTile(
+                title = "Network",
+                value = net.down?.let { "↓ ${formatRate(it)}" } ?: "—",
+                sub = net.up?.let { "↑ ${formatRate(it)} · perangkat" } ?: "belum tersedia",
+                modifier = Modifier.weight(1f),
+                spark = net.history.toList(),
+            )
+        }
+    }
+
+    val chips: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+            StatChip(
+                title = "Server uptime",
+                value = uptimeText,
+                sub = if (uptimeSecs != null) "sejak Start" else "server mati",
+                modifier = Modifier.weight(1f),
+            )
+            StatChip(
+                title = "Koneksi aktif",
+                value = activeClients?.toString() ?: "—",
+                sub = if (activeClients != null) "IP, 5 menit terakhir" else "server mati",
+                modifier = Modifier.weight(1f),
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            MetricTile(
+            StatChip(
                 title = "Baterai",
-                value = batteryPercent?.let { "$it%" } ?: "—",
-                sub = when (charging) {
-                    true -> "sedang dicas"
-                    false -> "tidak dicas"
-                    null -> "belum tersedia"
-                },
+                value = batteryValue,
+                sub = batterySub,
                 modifier = Modifier.weight(1f),
                 dot = batteryColor(batteryPercent, charging),
             )
-            MetricTile(
+            StatChip(
                 title = "Suhu",
-                value = tempC?.let { "%.1f°C".format(it) } ?: "—",
-                sub = if (tempC != null) "sensor perangkat" else "belum tersedia",
+                value = tempValue,
+                sub = tempSub,
                 modifier = Modifier.weight(1f),
                 dot = tempColor(tempC),
             )
         }
+    }
+
+    val chart: @Composable () -> Unit = {
+        ActivityChart(
+            cpu = cpuHistory.toList(),
+            ram = ramHistory,
+            net = net.history.toList(),
+        )
     }
 
     val controls: @Composable () -> Unit = {
@@ -195,7 +251,7 @@ fun DashboardScreen(
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         if (maxWidth >= WIDE_LAYOUT_DP.dp) {
-            // Tablet: kiri berisi status dan kontrol, kanan berisi panel metrik.
+            // Tablet: kiri berisi status, kanan berisi metrik, grafik, dan ringkasan.
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top,
@@ -207,6 +263,7 @@ fun DashboardScreen(
                 ) {
                     if (PowerPolicy.saverActive) SaverBanner()
                     hero()
+                    healthCard()
                     controls()
                     activity()
                 }
@@ -215,16 +272,101 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     metrics()
+                    chips()
+                    chart()
                 }
             }
         } else {
-            // Ponsel: satu kolom, urutan seperti sketsa.
+            // Ponsel: satu kolom, urutan seperti referensi.
             Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 if (PowerPolicy.saverActive) SaverBanner()
                 hero()
+                healthCard()
                 metrics()
+                chips()
+                chart()
                 controls()
                 activity()
+            }
+        }
+    }
+}
+
+/** Sampel kecepatan jaringan perangkat. Dikumpulkan selama Overview terbuka. */
+private class NetSampler {
+    var down by mutableStateOf<Double?>(null)
+    var up by mutableStateOf<Double?>(null)
+    val history = mutableStateListOf<Double>()
+}
+
+/**
+ * Mengambil selisih byte TrafficStats tiap 2 detik. Angka ini untuk seluruh perangkat, bukan
+ * hanya aplikasi. Jika perangkat tidak mendukung statistik ini (nilai -1), hasilnya null.
+ */
+@Composable
+private fun rememberNetSampler(): NetSampler {
+    val sampler = remember { NetSampler() }
+    LaunchedEffect(Unit) {
+        var lastRx = TrafficStats.getTotalRxBytes()
+        var lastTx = TrafficStats.getTotalTxBytes()
+        var lastTime = System.nanoTime()
+        while (true) {
+            PowerPolicy.pace(2000)
+            val rx = TrafficStats.getTotalRxBytes()
+            val tx = TrafficStats.getTotalTxBytes()
+            val now = System.nanoTime()
+            val seconds = (now - lastTime) / 1e9
+            if (rx < 0 || tx < 0 || lastRx < 0 || lastTx < 0 || seconds <= 0) {
+                sampler.down = null
+                sampler.up = null
+            } else {
+                val down = ((rx - lastRx) / seconds).coerceAtLeast(0.0)
+                sampler.down = down
+                sampler.up = ((tx - lastTx) / seconds).coerceAtLeast(0.0)
+                sampler.history.add(down)
+                if (sampler.history.size > NET_HISTORY) sampler.history.removeAt(0)
+            }
+            lastRx = rx
+            lastTx = tx
+            lastTime = now
+        }
+    }
+    return sampler
+}
+
+private data class HealthInfo(val title: String, val detail: String, val color: Color)
+
+/** Kesimpulan status dari kondisi nyata: state engine, error terbaru, dan mode adaptif. */
+private fun healthOf(serverState: String, lastError: String?, serverMode: String?, saver: Boolean): HealthInfo = when {
+    serverState == "ERROR" -> HealthInfo("Ada error", lastError ?: "Lihat log di bawah", NexColors.Danger)
+    serverState == "STOPPED" -> HealthInfo("Server berhenti", "Tekan Start untuk menjalankan server", NexColors.TextSecondary)
+    serverState != "RUNNING" -> HealthInfo("Sedang diproses", "Server sedang berpindah status", NexColors.Accent)
+    serverMode == "critical" -> HealthInfo("Mode kritis", "Pengecekan layanan dibatasi", NexColors.Danger)
+    saver || serverMode == "saving" -> HealthInfo("Mode hemat aktif", "Pembaruan lebih jarang, server tetap berjalan", NexColors.Folder)
+    else -> HealthInfo("Sistem sehat", "Server berjalan normal", NexColors.Online)
+}
+
+@Composable
+private fun HealthCard(info: HealthInfo) {
+    NexCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(info.color.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clip(CircleShape)
+                        .background(info.color),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(info.title, color = info.color, style = MaterialTheme.typography.titleMedium)
+                Text(info.detail, color = NexColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -262,54 +404,6 @@ private fun logColor(line: String): Color = when {
     else -> NexColors.TextSecondary
 }
 
-/**
- * Kecepatan jaringan perangkat dari TrafficStats, dihitung dari selisih byte tiap 2 detik.
- * Angka ini untuk seluruh perangkat, bukan hanya aplikasi. Grafik menyimpan 30 sampel terakhir.
- * Jika perangkat tidak mendukung statistik ini (nilai -1), tile tetap menampilkan "—".
- */
-@Composable
-private fun NetworkTile(modifier: Modifier) {
-    var downRate by remember { mutableStateOf<Double?>(null) }
-    var upRate by remember { mutableStateOf<Double?>(null) }
-    val history = remember { mutableStateListOf<Double>() }
-
-    LaunchedEffect(Unit) {
-        var lastRx = TrafficStats.getTotalRxBytes()
-        var lastTx = TrafficStats.getTotalTxBytes()
-        var lastTime = System.nanoTime()
-        while (true) {
-            PowerPolicy.pace(2000)
-            val rx = TrafficStats.getTotalRxBytes()
-            val tx = TrafficStats.getTotalTxBytes()
-            val now = System.nanoTime()
-            val seconds = (now - lastTime) / 1e9
-            if (rx < 0 || tx < 0 || lastRx < 0 || lastTx < 0 || seconds <= 0) {
-                downRate = null
-                upRate = null
-            } else {
-                val down = ((rx - lastRx) / seconds).coerceAtLeast(0.0)
-                downRate = down
-                upRate = ((tx - lastTx) / seconds).coerceAtLeast(0.0)
-                history.add(down)
-                if (history.size > NET_HISTORY) history.removeAt(0)
-            }
-            lastRx = rx
-            lastTx = tx
-            lastTime = now
-        }
-    }
-
-    val down = downRate
-    val up = upRate
-    MetricTile(
-        title = "Network",
-        value = if (down == null) "—" else "↓ ${formatRate(down)}",
-        sub = if (up == null) "belum tersedia" else "↑ ${formatRate(up)} · perangkat",
-        modifier = modifier,
-        spark = history.toList(),
-    )
-}
-
 private fun formatRate(bytesPerSec: Double): String = when {
     bytesPerSec < 1024 -> "%.0f B/s".format(bytesPerSec)
     bytesPerSec < 1024 * 1024 -> "%.1f KB/s".format(bytesPerSec / 1024)
@@ -330,6 +424,7 @@ private fun TileTitle(title: String, dot: Color) {
     }
 }
 
+/** Kartu metrik dengan grafik kecil. Grafik tetap menyediakan ruang walau sampel belum cukup. */
 @Composable
 private fun MetricTile(
     title: String,
@@ -343,53 +438,27 @@ private fun MetricTile(
     NexCard(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         TileTitle(title, dot)
         Text(value, color = NexColors.TextPrimary, style = MaterialTheme.typography.headlineSmall)
-        if (sub.isNotEmpty()) {
-            Text(sub, color = NexColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
-        }
-        if (spark.size >= 2) {
-            Sparkline(
-                values = spark,
-                color = NexColors.Accent,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp),
-                maxValue = sparkMax,
-            )
-        }
-    }
-}
-
-/** Kartu CPU dengan cincin pemakaian. Cincin kosong jika data belum tersedia. */
-@Composable
-private fun RingTile(
-    title: String,
-    percent: Float?,
-    centerText: String,
-    sub: String,
-    modifier: Modifier,
-) {
-    NexCard(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TileTitle(title, usageColor(percent))
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            UsageRing(
-                percent = percent?.div(100f),
-                centerText = centerText,
-                modifier = Modifier.size(96.dp),
-            )
-        }
-        Text(
-            sub,
-            color = NexColors.TextSecondary,
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
+        Text(sub.ifEmpty { " " }, color = NexColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        Sparkline(
+            values = spark,
+            color = NexColors.Accent,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp),
+            maxValue = sparkMax,
         )
     }
 }
 
-/** Dua angka ringkas di bagian atas Overview: uptime dan koneksi aktif. */
+/** Kotak angka ringkas: uptime, koneksi, baterai, dan suhu. */
 @Composable
-private fun StatChip(title: String, value: String, sub: String, modifier: Modifier) {
+private fun StatChip(
+    title: String,
+    value: String,
+    sub: String,
+    modifier: Modifier,
+    dot: Color = NexColors.TextSecondary,
+) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
@@ -397,9 +466,55 @@ private fun StatChip(title: String, value: String, sub: String, modifier: Modifi
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(title, color = NexColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+        TileTitle(title, dot)
         Text(value, color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
         Text(sub, color = NexColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun LegendDot(label: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(color),
+        )
+        Text(label, color = NexColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+/**
+ * Grafik gabungan CPU, RAM, dan jaringan dari sampel aplikasi. CPU dan RAM memakai skala 0 sampai 100%,
+ * jaringan memakai skala sendiri karena satuannya byte per detik.
+ */
+@Composable
+private fun ActivityChart(cpu: List<Double>, ram: List<Double>, net: List<Double>) {
+    NexCard(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "Aktivitas real-time",
+                color = NexColors.TextPrimary,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            LegendDot("CPU", NexColors.Online)
+            Spacer(Modifier.width(8.dp))
+            LegendDot("RAM", NexColors.PrimaryLight)
+            Spacer(Modifier.width(8.dp))
+            LegendDot("Jaringan", NexColors.Accent)
+        }
+        Box(modifier = Modifier.fillMaxWidth().height(120.dp)) {
+            Sparkline(values = cpu, color = NexColors.Online, modifier = Modifier.fillMaxSize(), maxValue = 1.0)
+            Sparkline(values = ram, color = NexColors.PrimaryLight, modifier = Modifier.fillMaxSize(), maxValue = 1.0)
+            Sparkline(values = net, color = NexColors.Accent, modifier = Modifier.fillMaxSize())
+        }
+        Text(
+            if (cpu.size < 2) "Mengumpulkan sampel..." else "${cpu.size} sampel terakhir sejak layar ini dibuka",
+            color = NexColors.TextSecondary,
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 
