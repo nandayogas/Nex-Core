@@ -16,3 +16,6 @@ pub mod shares;
 pub mod sites;
 pub mod tls;
 pub mod storage;
+pub mod hub;
+pub mod connections;
+pub mod pairing;

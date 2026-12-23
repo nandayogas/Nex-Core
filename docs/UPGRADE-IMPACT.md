@@ -68,6 +68,16 @@ Dokumen ini dibuat dari audit read-only repo. Status diperbarui setiap fase sele
 - `tests/photos.rs`: tes store, batas versi, upload, duplikat, penolakan non-gambar, dan wajib login.
 - Belum dikerjakan: galeri dan album di Android, worker WorkManager, dan MediaStore untuk impor manual.
 
-### Fase 5 sampai 12
+### Fase 5, Network dan Device Hub (backend diterapkan, Android belum)
+
+- `hub.rs`: registry NEX lain di tabel `hub_nodes` (nama dan alamat saja, tanpa token). Validasi alamat http atau https, batas 20 node.
+- `pairing.rs`: satu kode pairing 6 digit, berlaku 2 menit, dibatalkan setelah 5 kali salah, disimpan sebagai hash di memori.
+- `connections.rs`: riwayat request per jam dan per IP di tabel `connection_history`, dibatasi 7 hari. Dicatat dari middleware request.
+- `http/mod.rs`: `/api/hub/nodes` (daftar, tambah, hapus), `/api/hub/pair` (buat kode, hanya sesi), `/api/hub/pair/redeem` (tanpa login, dijaga kode), `/api/network/history`.
+- Token hasil pairing adalah token baca saja. Token ini tidak bisa mengubah daftar node, karena pengubahan hanya lewat sesi.
+- `tests/hub.rs`: alur pairing dari awal sampai akhir, dan token pairing tidak bisa menambah node.
+- Belum dikerjakan: HubScreen, HubClient (panggilan ke NEX lain dari Android), NsdManager untuk penemuan di LAN, dan layar kode pairing.
+
+### Fase 6 sampai 12
 
 Belum dimulai. Menunggu persetujuan per fase.

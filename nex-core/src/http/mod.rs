@@ -975,6 +975,14 @@ async fn record_requests(State(engine): State<ServerEngine>, req: Request, next:
         engine
             .requests()
             .push(&client, &method, &path, res.status().as_u16(), ms);
+        if !client.is_empty() {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            // Gagal mencatat riwayat tidak boleh menggagalkan request.
+            let _ = engine.connections().record(&client, now);
+        }
     }
     res
 }
@@ -1737,6 +1745,126 @@ async fn photo_restore(
     Json(json!({ "status": "restored", "id": cur.id, "version": ver.id })).into_response()
 }
 
+fn hub_error(e: crate::hub::HubError) -> Response {
+    use crate::hub::HubError;
+    match e {
+        HubError::InvalidName => error_response(StatusCode::BAD_REQUEST, "nama node tidak valid"),
+        HubError::InvalidUrl => error_response(
+            StatusCode::BAD_REQUEST,
+            "alamat harus diawali http:// atau https://",
+        ),
+        HubError::Exists => error_response(StatusCode::CONFLICT, "alamat itu sudah terdaftar"),
+        HubError::Full => error_response(StatusCode::CONFLICT, "daftar node sudah penuh"),
+        HubError::NotFound => error_response(StatusCode::NOT_FOUND, "node tidak ditemukan"),
+        HubError::Internal => {
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "registry node gagal")
+        }
+    }
+}
+
+async fn hub_nodes_list(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    match engine.hub().list() {
+        Ok(nodes) => Json(json!({ "nodes": nodes })).into_response(),
+        Err(e) => hub_error(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct HubAddQuery {
+    name: String,
+    url: String,
+}
+
+/// `POST /api/hub/nodes?name=...&url=...`: daftarkan NEX lain. Hanya dari sesi admin.
+async fn hub_nodes_add(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<HubAddQuery>,
+) -> Response {
+    match engine.hub().add(&q.name, &q.url) {
+        Ok(id) => (StatusCode::CREATED, Json(json!({ "id": id }))).into_response(),
+        Err(e) => hub_error(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct HubIdQuery {
+    id: i64,
+}
+
+async fn hub_nodes_remove(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<HubIdQuery>,
+) -> Response {
+    match engine.hub().remove(q.id) {
+        Ok(()) => Json(json!({ "removed": q.id })).into_response(),
+        Err(e) => hub_error(e),
+    }
+}
+
+/// `POST /api/hub/pair`: buat kode pairing 6 digit untuk ditampilkan di layar. Hanya dari sesi admin.
+async fn hub_pair_start(_auth: SessionOnly, State(engine): State<ServerEngine>) -> Response {
+    let (code, expires) = engine.pairing().start();
+    Json(json!({ "code": code, "expires_in_secs": expires })).into_response()
+}
+
+#[derive(Deserialize)]
+struct PairRedeemQuery {
+    code: String,
+}
+
+/// `POST /api/hub/pair/redeem?code=...`: tanpa login, dijaga oleh kode pairing.
+/// Hasilnya token baca saja untuk NEX yang meminta pairing.
+async fn hub_pair_redeem(
+    State(engine): State<ServerEngine>,
+    Query(q): Query<PairRedeemQuery>,
+) -> Response {
+    use crate::pairing::PairError;
+    match engine.pairing().redeem(&q.code) {
+        Ok(()) => {}
+        Err(PairError::NoCode) => {
+            return error_response(StatusCode::NOT_FOUND, "tidak ada kode pairing aktif")
+        }
+        Err(PairError::Expired) => {
+            return error_response(StatusCode::GONE, "kode pairing sudah kedaluwarsa")
+        }
+        Err(PairError::Wrong) => {
+            return error_response(StatusCode::UNAUTHORIZED, "kode pairing salah")
+        }
+    }
+    match engine.auth().create_api_token("pairing-hub", 90) {
+        Ok((id, token)) => (
+            StatusCode::CREATED,
+            Json(json!({ "id": id, "token": token, "read_only": true })),
+        )
+            .into_response(),
+        Err(e) => token_error(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct HistoryQuery {
+    #[serde(default = "default_history_limit")]
+    limit: i64,
+}
+
+fn default_history_limit() -> i64 {
+    200
+}
+
+/// `GET /api/network/history?limit=...`: riwayat request per jam dan per IP.
+async fn network_history(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<HistoryQuery>,
+) -> Response {
+    match engine.connections().recent(q.limit.clamp(1, 1000)) {
+        Ok(buckets) => Json(json!({ "buckets": buckets })).into_response(),
+        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "riwayat koneksi gagal"),
+    }
+}
+
 pub fn router(engine: ServerEngine) -> Router {
     Router::new()
         .route("/", get(dashboard))
@@ -1755,6 +1883,11 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/photo/file", get(photo_file))
         .route("/api/photo/versions", get(photo_versions))
         .route("/api/photo/restore", post(photo_restore))
+        .route("/api/hub/nodes", get(hub_nodes_list).post(hub_nodes_add))
+        .route("/api/hub/nodes/remove", post(hub_nodes_remove))
+        .route("/api/hub/pair", post(hub_pair_start))
+        .route("/api/hub/pair/redeem", post(hub_pair_redeem))
+        .route("/api/network/history", get(network_history))
         .route("/api/logs", get(logs))
         .route("/api/files", get(files_list))
         .route("/api/storage", get(storage_usage))
