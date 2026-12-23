@@ -16,11 +16,17 @@ Kalau `libnex_core.so` tidak ada, aplikasi tetap terbuka tetapi status engine ta
 
 ## Layar
 
-- Home: status server, Start/Stop/Restart, RAM, storage, CPU core, dan kecepatan jaringan.
-- Cloud: pemakaian storage perangkat dan pintu masuk File Manager.
+Tata letak mengikuti sketsa desain: app bar dengan menu, kartu status dengan ilustrasi server, grid metrik 2x2 dengan grafik, dan bilah navigasi bawah berikon.
+
+- Home: status server, uptime, koneksi aktif, CPU core, RAM dengan riwayat, storage, kecepatan jaringan, dan tombol Start, Stop, Restart.
+- Cloud: pemakaian storage perangkat, kartu Cloud Anda, dan daftar folder server setelah login admin.
 - Tools: Web Hosting, App Manager, Developer Tools.
-- Network: IP Wi-Fi, traffic hari ini, akses LAN, dan port server.
-- Settings: info perangkat, diagnosis izin, dan log server.
+- Network: IP Wi-Fi, traffic hari ini, koneksi aktif, port server, dan akses LAN.
+- Settings: profil perangkat, lalu baris menu untuk info perangkat, diagnosis, log server, dan tentang aplikasi.
+
+Setiap layar lanjutan (File Manager, App Manager, Web Hosting, Developer Tools, Security Center) memakai layout yang sama. Logika dan API-nya tidak berubah.
+
+Nilai yang belum punya sumber data ditampilkan "—", bukan angka contoh. Contohnya CPU persen, karena Android tidak menyediakan sumbernya tanpa root.
 
 Layar File Manager dibuka dari tab Cloud. Login dengan password admin dulu, lalu bisa upload, unduh, buat folder, ganti nama, hapus, dan salin file.
 

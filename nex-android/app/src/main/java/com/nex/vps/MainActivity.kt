@@ -110,6 +110,12 @@ fun ServerScreen() {
     var logs by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var device by remember { mutableStateOf<DeviceInfo?>(null) }
+    // Riwayat pemakaian RAM dari sampel aplikasi, untuk grafik di Dashboard (0..1).
+    var ramHistory by remember { mutableStateOf(listOf<Double>()) }
+    val versionName = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+            .getOrNull() ?: "-"
+    }
     var diag by remember { mutableStateOf<Diagnostics?>(null) }
     var lan by remember { mutableStateOf(prefs(context).getBoolean(KEY_LAN, false)) }
     var lanIp by remember { mutableStateOf<String?>(null) }
@@ -159,7 +165,11 @@ fun ServerScreen() {
             lanIp = LanAddress.wifiIpv4()
             diag = DiagnosticsCollector.collect(context)
             if (tick % 3 == 0) {
-                device = DeviceDetector.collect(context)
+                val d = DeviceDetector.collect(context)
+                device = d
+                if (d.totalRamGb > 0.0) {
+                    ramHistory = (ramHistory + (d.totalRamGb - d.availRamGb) / d.totalRamGb).takeLast(30)
+                }
             }
             tick++
             delay(2000)
@@ -226,7 +236,7 @@ fun ServerScreen() {
         return
     }
     if (showDev) {
-        DevToolsScreen(base = addr, onBack = { showDev = false })
+        DevToolsScreen(base = addr, onBack = { showDev = false }, onOpenDb = { showDev = false; showDb = true })
         return
     }
 
@@ -255,14 +265,15 @@ fun ServerScreen() {
                 .padding(inner)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                androidx.compose.material3.TextButton(onClick = { menuScope.launch { drawer.open() } }) {
-                    Text("☰ Menu", color = NexColors.TextPrimary)
-                }
-                Text("NEX VPS", color = NexColors.TextPrimary, style = MaterialTheme.typography.headlineSmall)
+            NexAppBar(
+                title = "NEX VPS",
+                leading = NexIcon.HAMBURGER,
+                onLeading = { menuScope.launch { drawer.open() } },
+            )
+            if (tab == NexTab.HOME) {
                 Text(
                     "Your Android. Your Private Infrastructure.",
                     color = NexColors.TextSecondary,
@@ -280,6 +291,7 @@ fun ServerScreen() {
                         activeClients = clients,
                         device = device,
                         logs = logs,
+                        ramHistory = ramHistory,
                         onStart = { startServer() },
                         onStop = { stopServer() },
                         onRestart = { restartServer() },
@@ -288,7 +300,12 @@ fun ServerScreen() {
                         Text(message, color = NexColors.Danger, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                NexTab.CLOUD -> CloudTab(device = device, onOpenFiles = { showFiles = true })
+                NexTab.CLOUD -> CloudTab(
+                    base = addr,
+                    device = device,
+                    serverRunning = state == "RUNNING",
+                    onOpenFiles = { showFiles = true },
+                )
                 NexTab.TOOLS -> ToolsTab(
                     onWebHosting = { showSites = true },
                     onAppManager = { showApps = true },
@@ -303,6 +320,8 @@ fun ServerScreen() {
                     },
                     message = message,
                     port = portText,
+                    activeClients = clients,
+                    serverRunning = state == "RUNNING",
                     onPortChange = { text ->
                         portText = text.filter { it.isDigit() }.take(5)
                         portText.toIntOrNull()?.takeIf { it in 1024..65535 }?.let {
@@ -310,7 +329,7 @@ fun ServerScreen() {
                         }
                     },
                 )
-                NexTab.SETTINGS -> SettingsTab(device = device, diag = diag, logs = logs)
+                NexTab.SETTINGS -> SettingsTab(device = device, diag = diag, logs = logs, versionName = versionName)
             }
         }
     }

@@ -1,5 +1,25 @@
 package com.nex.vps
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -342,138 +362,180 @@ fun WebHostingScreen(base: String, onBack: () -> Unit) {
     }
 
     val validName = validSiteName(newName)
+    val activeSites = sites.filter { it.active }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            TextButton(onClick = onBack) { Text("← Kembali") }
-            Text("Web Hosting", style = MaterialTheme.typography.headlineSmall)
-        }
-
+        NexAppBar(title = "Web Hosting", leading = NexIcon.BACK, onLeading = onBack)
         Text(
             "Server: ${Net.url(base)}",
             style = MaterialTheme.typography.bodySmall,
             color = NexColors.TextSecondary
         )
 
-        Surface(
-            color = NexColors.Surface,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Tambah Website", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it.trim() },
-                    label = { Text("Nama situs") },
-                    supportingText = {
-                        Text("Huruf, angka, - dan _, maksimal 64 karakter")
-                    },
-                    singleLine = true,
-                    isError = newName.isNotEmpty() && !validName,
-                    modifier = Modifier.fillMaxWidth()
+        NexCard(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconBubble(NexIcon.NETWORK, NexColors.Primary)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Website Aktif", color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "${activeSites.size} dari ${sites.size} website",
+                        color = NexColors.TextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                StatusPill(
+                    if (activeSites.isNotEmpty()) "Online" else "Nonaktif",
+                    if (activeSites.isNotEmpty()) NexColors.Online else NexColors.TextSecondary
                 )
-                Button(
-                    enabled = validName && !busy,
-                    onClick = {
-                        val t = token ?: return@Button
-                        val name = newName
-                        call({ SitesApi.create(base, t, name) }) {
-                            newName = ""
-                            reloadKey++
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Tambah Website") }
+            }
+            activeSites.firstOrNull()?.let { site ->
+                Text(
+                    Net.url(base, "/sites/${site.name}/"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NexColors.Accent
+                )
             }
         }
 
         if (message.isNotEmpty()) {
-            Text(message, color = MaterialTheme.colorScheme.primary)
+            Text(message, color = NexColors.PrimaryLight, style = MaterialTheme.typography.bodyMedium)
         }
 
+        Text("Website Saya", color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
         if (sites.isEmpty()) {
             Text(
-                "Belum ada website. Tambahkan satu di atas.",
+                "Belum ada website. Tambahkan satu di bawah.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = NexColors.TextSecondary
             )
         }
 
         sites.forEach { site ->
-            Surface(
-                color = NexColors.Surface,
-                shape = RoundedCornerShape(12.dp),
+            SiteCard(
+                site = site,
+                base = base,
+                busy = busy,
+                onToggle = { wanted ->
+                    val t = token ?: return@SiteCard
+                    call({ SitesApi.setActive(base, t, site.name, wanted) }) { reloadKey++ }
+                },
+                onUpload = {
+                    uploadTarget = site.name
+                    uploadLauncher.launch(arrayOf("*/*"))
+                },
+                onLog = {
+                    val t = token ?: return@SiteCard
+                    logTarget = site.name
+                    logItems = emptyList()
+                    call({ SitesApi.logs(base, t, site.name) }) { logItems = it }
+                },
+                onHost = {
+                    hostText = ""
+                    hostTarget = site.name
+                },
+                onDelete = { pendingDelete = site.name }
+            )
+        }
+
+        // Form tambah website, di bagian bawah seperti pada sketsa.
+        NexCard(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Tambah Website", color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = newName,
+                onValueChange = { newName = it.trim() },
+                label = { Text("Nama situs") },
+                supportingText = { Text("Huruf, angka, - dan _, maksimal 64 karakter") },
+                singleLine = true,
+                isError = newName.isNotEmpty() && !validName,
                 modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                enabled = validName && !busy,
+                onClick = {
+                    val t = token ?: return@Button
+                    val name = newName
+                    call({ SitesApi.create(base, t, name) }) {
+                        newName = ""
+                        reloadKey++
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = NexColors.Primary)
+            ) { Text("Tambah Website") }
+        }
+    }
+}
+
+/** Satu kartu website: thumbnail, nama, alamat, saklar aktif, dan menu aksi. */
+@Composable
+private fun SiteCard(
+    site: SiteItem,
+    base: String,
+    busy: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onUpload: () -> Unit,
+    onLog: () -> Unit,
+    onHost: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menuOpen by remember(site.name) { mutableStateOf(false) }
+    NexCard(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(NexColors.Primary.copy(alpha = if (site.active) 0.55f else 0.25f)),
+                contentAlignment = Alignment.Center
             ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(site.name, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        if (site.active) "Online" else "Nonaktif",
-                        color = if (site.active) NexColors.Online else NexColors.TextSecondary
+                Text(
+                    site.name.first().uppercase(),
+                    color = NexColors.TextPrimary,
+                    style = MaterialTheme.typography.titleLarge
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(site.name, color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (site.active) "Online" else "Nonaktif",
+                    color = if (site.active) NexColors.Online else NexColors.TextSecondary,
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Text(
+                    Net.url(base, "/sites/${site.name}/"),
+                    color = NexColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Switch(checked = site.active, enabled = !busy, onCheckedChange = onToggle)
+            Box {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .clickable { menuOpen = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    NexIconView(NexIcon.KEBAB, NexColors.TextSecondary, Modifier.size(20.dp))
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text("Upload file") }, enabled = !busy, onClick = { menuOpen = false; onUpload() })
+                    DropdownMenuItem(text = { Text("Log akses") }, enabled = !busy, onClick = { menuOpen = false; onLog() })
+                    DropdownMenuItem(text = { Text("Hostname") }, enabled = !busy, onClick = { menuOpen = false; onHost() })
+                    DropdownMenuItem(
+                        text = { Text("Hapus", color = NexColors.Danger) },
+                        enabled = !busy,
+                        onClick = { menuOpen = false; onDelete() }
                     )
-                    Text(
-                        Net.url(base, "/sites/${site.name}/"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NexColors.TextSecondary
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Aktif", style = MaterialTheme.typography.bodyMedium)
-                        Switch(
-                            checked = site.active,
-                            enabled = !busy,
-                            onCheckedChange = { wanted ->
-                                val t = token ?: return@Switch
-                                call({ SitesApi.setActive(base, t, site.name, wanted) }) { reloadKey++ }
-                            }
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Button(
-                            enabled = !busy,
-                            onClick = {
-                                uploadTarget = site.name
-                                uploadLauncher.launch(arrayOf("*/*"))
-                            }
-                        ) { Text("Upload") }
-                        TextButton(
-                            enabled = !busy,
-                            onClick = {
-                                val t = token ?: return@TextButton
-                                logTarget = site.name
-                                logItems = emptyList()
-                                call({ SitesApi.logs(base, t, site.name) }) { logItems = it }
-                            }
-                        ) { Text("Log") }
-                        TextButton(
-                            enabled = !busy,
-                            onClick = {
-                                hostText = ""
-                                hostTarget = site.name
-                            }
-                        ) { Text("Host") }
-                        TextButton(
-                            enabled = !busy,
-                            onClick = { pendingDelete = site.name }
-                        ) { Text("Hapus", color = NexColors.Danger) }
-                    }
                 }
             }
         }
