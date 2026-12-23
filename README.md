@@ -5,7 +5,12 @@ Server pribadi di HP Android, tanpa root. Aplikasi menjalankan server HTTP sendi
 - `nex-core/`: engine Rust (server HTTP, API, log SQLite, JNI).
 - `nex-android/`: aplikasi Android (Kotlin + Jetpack Compose).
 
-Build APK debug dilakukan GitHub Actions setiap push ke `main`. Hasilnya ada di tab Actions, artifact `nex-vps-debug-apk`.
+Build dilakukan GitHub Actions setiap push ke `main`. Hasilnya ada di tab Actions:
+
+- `nex-vps-debug-apk`: APK debug untuk tes.
+- `nex-vps-release-apk`: APK rilis, ditandatangani dengan keystore dari secret repo. Kalau secret belum diisi, APK rilis tetap dibuat tanpa tanda tangan.
+
+Arah pengembangan berikutnya (NEX HOME SERVER) dijelaskan di `docs/UPGRADE-IMPACT.md`.
 
 ## Status per fase
 
@@ -33,10 +38,13 @@ Sesuai PRD, fase dikerjakan berurutan. Status di bawah sesuai isi kode saat ini.
 - Setup admin hanya bisa dilakukan dari perangkat server (loopback atau IP bind).
 - Situs yang di-host berjalan di sandbox, jadi tidak bisa memakai `localStorage` atau cookie milik server.
 
+- Fase 8, sebagian: kebijakan daya (`PowerPolicy`) dan pembacaan RAM/CPU untuk penjaga tekanan memori di engine. Build ini tidak diuji di perangkat untuk CPU, karena `/proc/stat` bisa tidak terbaca dari sandbox aplikasi.
+- Fase 9, sebagian: backup terenkripsi (ekspor dan impor, dilindungi password) di Settings > Backup dan pemulihan.
+
 **Belum ada**
 
 - Security Center di Android. Layarnya belum dibuat.
-- Settings: profil admin, backup dan restore, pengaturan tampilan. Belum ada.
+- Settings: profil admin dan pengaturan tampilan. Belum ada.
 - Dashboard: CPU persen, uptime, dan koneksi aktif belum punya sumber data. Engine belum menyediakannya.
 - Network Center: daftar perangkat yang terhubung. Belum ada sumber datanya.
 - Fase 4: pencarian file, filter jenis file, preview, sharing, dan pindah file sebagai operasi terpisah.
@@ -51,7 +59,9 @@ Sesuai PRD, fase dikerjakan berurutan. Status di bawah sesuai isi kode saat ini.
 - Build hanya untuk ARM64. Minimal Android 8.0 (API 26).
 - Akses LAN masih HTTP dan belum terenkripsi. Pakai hanya di Wi-Fi rumah.
 - Nomor versi ada di `nex-core/Cargo.toml` dan `nex-android/app/build.gradle.kts`. Keduanya belum disamakan.
-- Folder `src/` di root repo bukan bagian dari build. Ini salinan lama dan belum dihapus. Hapus hanya setelah dikonfirmasi.
+- Folder `src/` di root repo sudah dihapus. Folder itu salinan lama yang tidak dipakai build.
+- Keystore (`*.jks`) dan file base64-nya tidak boleh masuk repo. `.gitignore` sudah mengabaikannya.
+- Lingkungan pengembangan tanpa `cargo` tidak bisa mengompilasi kode. Verifikasi kompilasi dilakukan CI.
 
 ## Struktur
 
