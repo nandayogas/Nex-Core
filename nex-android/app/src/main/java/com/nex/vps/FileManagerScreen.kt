@@ -237,7 +237,8 @@ private fun EntryRow(
     onDelete: () -> Unit,
     onDownload: () -> Unit,
     onMove: () -> Unit,
-    onCopy: () -> Unit
+    onCopy: () -> Unit,
+    onShare: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(
@@ -296,6 +297,10 @@ private fun EntryRow(
                         onClick = { menuOpen = false; onCopy() }
                     )
                     DropdownMenuItem(
+                        text = { Text("Bagikan") },
+                        onClick = { menuOpen = false; onShare() }
+                    )
+                    DropdownMenuItem(
                         text = { Text("Unduh") },
                         onClick = { menuOpen = false; onDownload() }
                     )
@@ -338,6 +343,7 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
     var sortBySize by remember { mutableStateOf(false) }
     var kind by remember { mutableStateOf(0) }
     var previewTarget by remember(path) { mutableStateOf<FileItem?>(null) }
+    var shareTarget by remember(path) { mutableStateOf<FileItem?>(null) }
 
     // Semua request jaringan jalan di thread IO; hasil dan error dikembalikan ke UI.
     fun <T> call(work: () -> T, onOk: (T) -> Unit) {
@@ -668,6 +674,11 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
             Text("Filter: ${FILTER_LABELS[kind]}")
         }
         val tokenNow = token
+        shareTarget?.let { item ->
+            if (tokenNow != null) {
+                ShareDialog(base, tokenNow, joinPath(path, item.name), item.name) { shareTarget = null }
+            }
+        }
         previewTarget?.let { item ->
             if (tokenNow != null) {
                 FilePreviewDialog(base, tokenNow, joinPath(path, item.name), item) { previewTarget = null }
@@ -693,6 +704,7 @@ fun FileManagerScreen(base: String, onBack: () -> Unit) {
                         renameTarget = entry
                     },
                     onDelete = { deleteTarget = entry },
+                    onShare = { shareTarget = entry },
                     onCopy = {
                         copyText = joinPath(path, "salinan-${entry.name}")
                         copyTarget = entry
