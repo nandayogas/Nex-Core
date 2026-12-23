@@ -32,7 +32,7 @@ use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 
 use crate::{
-    auth::{AuthError, TokenError, SESSION_TTL_SECS},
+    auth::{AuthError, DeviceStatus, TokenError, SESSION_TTL_SECS},
     engine::{ServerEngine, ServerState, StatusView},
     kv::KvError,
     logs::LogEntry,
@@ -79,6 +79,25 @@ fn auth_error(e: AuthError) -> Response {
             })),
         )
             .into_response(),
+        AuthError::DevicePending => (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": "perangkat ini menunggu persetujuan dari HP server",
+                "code": "device_pending"
+            })),
+        )
+            .into_response(),
+        AuthError::DeviceRevoked => {
+            error_response(StatusCode::FORBIDDEN, "akses perangkat ini sudah dicabut")
+        }
+        AuthError::DeviceInvalid => error_response(
+            StatusCode::BAD_REQUEST,
+            "header X-Device-Id wajib ada dan formatnya harus benar",
+        ),
+        AuthError::TooManyDevices => error_response(
+            StatusCode::TOO_MANY_REQUESTS,
+            "terlalu banyak perangkat tercatat",
+        ),
         AuthError::Internal(msg) => {
             // Detail disimpan di log server, tidak dikirim ke klien.
             error!(error = %msg, "kesalahan autentikasi");
@@ -187,13 +206,34 @@ async fn auth_setup(
     }
 }
 
+/// Header dari klien. `X-Device-Id` wajib untuk login dari perangkat lain, `X-Device-Name` opsional.
+fn device_headers(headers: &HeaderMap) -> Option<(String, String)> {
+    let key = headers.get("x-device-id")?.to_str().ok()?.trim().to_string();
+    let name = headers
+        .get("x-device-name")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    Some((key, name))
+}
+
 async fn auth_login(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     State(engine): State<ServerEngine>,
+    headers: HeaderMap,
     Json(body): Json<Credentials>,
 ) -> Response {
-    // Batas percobaan dihitung per IP peer, bukan global.
-    match engine.auth().login_from(&body.password, &peer.ip().to_string()) {
+    let client = peer.ip().to_string();
+    let result = if is_same_device(peer.ip(), engine.addr().ip()) {
+        // HP server sendiri tidak perlu disetujui.
+        engine.auth().login_from(&body.password, &client)
+    } else {
+        match device_headers(&headers) {
+            Some((key, name)) => engine.auth().login_device(&body.password, &client, &key, &name),
+            None => Err(AuthError::DeviceInvalid),
+        }
+    };
+    match result {
         Ok(token) => Json(json!({
             "token": token,
             "expires_in": SESSION_TTL_SECS
@@ -1173,6 +1213,53 @@ async fn sessions_revoke_others(
     }
 }
 
+// ---- Otorisasi perangkat ----
+
+#[derive(Deserialize)]
+struct DeviceRef {
+    id: i64,
+}
+
+async fn devices_list(_auth: SessionOnly, State(engine): State<ServerEngine>) -> Response {
+    match engine.auth().list_devices() {
+        Ok(devices) => Json(json!({ "devices": devices })).into_response(),
+        Err(e) => session_failure(e),
+    }
+}
+
+/// Persetujuan dan pencabutan hanya boleh dari HP server. Perangkat lain tidak bisa menyetujui dirinya sendiri.
+fn change_device(peer: SocketAddr, engine: &ServerEngine, id: i64, status: DeviceStatus) -> Response {
+    if !is_same_device(peer.ip(), engine.addr().ip()) {
+        return error_response(
+            StatusCode::FORBIDDEN,
+            "persetujuan perangkat hanya bisa dilakukan dari HP yang menjalankan server",
+        );
+    }
+    match engine.auth().set_device_status(id, status) {
+        Ok(true) => Json(json!({ "id": id, "status": status.as_str() })).into_response(),
+        Ok(false) => error_response(StatusCode::NOT_FOUND, "perangkat tidak ditemukan"),
+        Err(e) => session_failure(e),
+    }
+}
+
+async fn devices_approve(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Json(req): Json<DeviceRef>,
+) -> Response {
+    change_device(peer, &engine, req.id, DeviceStatus::Approved)
+}
+
+async fn devices_revoke(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Json(req): Json<DeviceRef>,
+) -> Response {
+    change_device(peer, &engine, req.id, DeviceStatus::Revoked)
+}
+
 /// IP yang aktif 5 menit terakhir.
 async fn clients_list(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
     Json(json!({ "clients": engine.requests().clients(5 * 60 * 1000) })).into_response()
@@ -1222,6 +1309,9 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/docs", get(api_docs))
         .route("/api/tokens", get(tokens_list).post(tokens_create))
         .route("/api/tokens/revoke", post(tokens_revoke))
+        .route("/api/devices", get(devices_list))
+        .route("/api/devices/approve", post(devices_approve))
+        .route("/api/devices/revoke", post(devices_revoke))
         .layer(middleware::from_fn_with_state(engine.clone(), host_router))
         .layer(middleware::from_fn_with_state(engine.clone(), service_gate))
         .layer(middleware::from_fn_with_state(engine.clone(), record_requests))

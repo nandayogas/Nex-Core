@@ -121,8 +121,36 @@ input {
   let ws = null;
   let retryTimer = null;
 
+  // ID perangkat dibuat sekali lalu disimpan di browser. Server memakai ID ini untuk
+  // menanyakan persetujuan ke HP server. Jika penyimpanan browser tidak tersedia, ID hanya hidup di tab ini.
+  let memoryDeviceId = null;
+  function deviceId() {
+    try {
+      let id = localStorage.getItem('nex_device_id');
+      if (!id || id.length < 16) {
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+        localStorage.setItem('nex_device_id', id);
+      }
+      return id;
+    } catch (_) {
+      if (!memoryDeviceId) {
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        memoryDeviceId = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      }
+      return memoryDeviceId;
+    }
+  }
+  // Nama ditampilkan di daftar perangkat. Hanya ASCII, karena dikirim sebagai header HTTP.
+  function deviceName() {
+    const raw = (navigator.platform || 'Browser').replace(/[^\x20-\x7E]/g, '').trim();
+    return raw.slice(0, 40) || 'Browser';
+  }
+
   async function api(path, opts = {}) {
-    const headers = {};
+    const headers = { ...(opts.headers || {}) };
     if (token) headers['Authorization'] = 'Bearer ' + token;
     if (opts.body) headers['Content-Type'] = 'application/json';
     let res;
@@ -194,7 +222,11 @@ input {
   };
 
   $('login-btn').onclick = async () => {
-    const r = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ password: $('login-pw').value }) });
+    const r = await api('/api/auth/login', {
+      method: 'POST',
+      headers: { 'X-Device-Id': deviceId(), 'X-Device-Name': deviceName() },
+      body: JSON.stringify({ password: $('login-pw').value }),
+    });
     if (r.status === 200) {
       token = r.data.token;
       sessionStorage.setItem('nex_token', token);

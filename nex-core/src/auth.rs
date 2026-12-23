@@ -35,6 +35,14 @@ pub enum AuthError {
     WeakPassword,
     WrongPassword,
     Locked { retry_after_secs: u64 },
+    /// Perangkat baru sudah dicatat, tapi belum disetujui dari HP server.
+    DevicePending,
+    /// Perangkat sudah pernah disetujui lalu dicabut.
+    DeviceRevoked,
+    /// Header `X-Device-Id` tidak ada atau formatnya salah.
+    DeviceInvalid,
+    /// Jumlah perangkat yang tercatat sudah mencapai batas.
+    TooManyDevices,
     Internal(String),
 }
 
@@ -105,8 +113,18 @@ impl AuthStore {
                  created_ms INTEGER NOT NULL,
                  expires_ms INTEGER NOT NULL,
                  revoked INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS devices (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 key_hash TEXT NOT NULL UNIQUE,
+                 name TEXT NOT NULL,
+                 status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'revoked')),
+                 first_seen_ms INTEGER NOT NULL,
+                 last_seen_ms INTEGER NOT NULL,
+                 last_ip TEXT NOT NULL
              );",
         )?;
+        ensure_session_device_column(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
             failures: Mutex::new(HashMap::new()),
@@ -162,6 +180,12 @@ impl AuthStore {
     /// Login dengan batas percobaan per klien. `client` biasanya IP peer.
     /// Mengembalikan token sesi baru jika password benar.
     pub fn login_from(&self, password: &str, client: &str) -> Result<String, AuthError> {
+        self.verify_password(password, client)?;
+        self.issue_session(None)
+    }
+
+    /// Memeriksa password dan batas percobaan per klien. Tidak membuat sesi.
+    fn verify_password(&self, password: &str, client: &str) -> Result<(), AuthError> {
         let now = now_ms();
         {
             let mut map = self.failures();
@@ -208,7 +232,12 @@ impl AuthStore {
             }
             map.remove(client);
         }
+        Ok(())
+    }
 
+    /// Membuat sesi baru. `device_id` kosong untuk login dari HP server.
+    fn issue_session(&self, device_id: Option<i64>) -> Result<String, AuthError> {
+        let now = now_ms();
         let token = random_token();
         let conn = self.conn();
         // Bersihkan sesi yang sudah dicabut atau kedaluwarsa, supaya tabel tidak terus membesar.
@@ -218,8 +247,8 @@ impl AuthStore {
         )
         .map_err(internal)?;
         conn.execute(
-            "INSERT INTO sessions (token_hash, expires_ms, revoked) VALUES (?1, ?2, 0)",
-            params![sha256_hex(&token), now + SESSION_TTL_MS],
+            "INSERT INTO sessions (token_hash, expires_ms, revoked, device_id) VALUES (?1, ?2, 0, ?3)",
+            params![sha256_hex(&token), now + SESSION_TTL_MS, device_id],
         )
         .map_err(internal)?;
         Ok(token)
@@ -416,5 +445,207 @@ impl AuthStore {
             .optional()
             .unwrap_or(None);
         found.is_some()
+    }
+}
+
+// ---------- Otorisasi perangkat ----------
+//
+// Perangkat lain di LAN harus disetujui dari HP server sebelum bisa login. Login dari HP server
+// sendiri (loopback atau IP bind) tidak memakai aturan ini. Yang dipakai sebagai identitas adalah
+// `X-Device-Id` dari klien, bukan IP, karena IP bisa berubah.
+
+/// Panjang minimum ID perangkat yang dikirim klien.
+pub const DEVICE_KEY_MIN_LEN: usize = 16;
+const DEVICE_KEY_MAX_LEN: usize = 128;
+const DEVICE_NAME_MAX_CHARS: usize = 40;
+/// Batas jumlah perangkat yang tercatat, termasuk yang masih menunggu persetujuan.
+const MAX_DEVICES: i64 = 50;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceStatus {
+    Pending,
+    Approved,
+    Revoked,
+}
+
+impl DeviceStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Approved => "approved",
+            Self::Revoked => "revoked",
+        }
+    }
+
+    fn parse(s: &str) -> Result<Self, AuthError> {
+        match s {
+            "pending" => Ok(Self::Pending),
+            "approved" => Ok(Self::Approved),
+            "revoked" => Ok(Self::Revoked),
+            other => Err(AuthError::Internal(format!(
+                "status perangkat tidak dikenal: {other}"
+            ))),
+        }
+    }
+}
+
+/// Data perangkat untuk ditampilkan. ID perangkat asli tidak pernah dikirim, hanya hash-nya di database.
+#[derive(Debug, Clone, Serialize)]
+pub struct DeviceInfo {
+    pub id: i64,
+    pub name: String,
+    pub status: String,
+    pub first_seen_ms: i64,
+    pub last_seen_ms: i64,
+    pub last_ip: String,
+}
+
+/// Kunci perangkat hanya boleh huruf, angka, `-` dan `_`, dengan panjang yang wajar.
+fn validate_device_key(key: &str) -> Result<(), AuthError> {
+    let ok = (DEVICE_KEY_MIN_LEN..=DEVICE_KEY_MAX_LEN).contains(&key.len())
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if ok {
+        Ok(())
+    } else {
+        Err(AuthError::DeviceInvalid)
+    }
+}
+
+/// Nama perangkat untuk ditampilkan: tanpa karakter kontrol, maksimal 40 karakter.
+fn clean_device_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(DEVICE_NAME_MAX_CHARS)
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        "Perangkat tanpa nama".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Database lama belum punya kolom `device_id` di sessions. Kolom ditambahkan sekali saja.
+/// Sesi lama tanpa device_id tetap berlaku sampai kedaluwarsa.
+fn ensure_session_device_column(conn: &Connection) -> rusqlite::Result<()> {
+    let present: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name = 'device_id'",
+        [],
+        |r| r.get(0),
+    )?;
+    if present == 0 {
+        conn.execute_batch("ALTER TABLE sessions ADD COLUMN device_id INTEGER")?;
+    }
+    Ok(())
+}
+
+impl AuthStore {
+    /// Login dari perangkat lain di LAN. Urutannya: password dicek dulu (dengan batas percobaan),
+    /// baru status perangkat. Dengan begitu perangkat yang tidak tahu password tidak bisa
+    /// mendaftar sebagai perangkat, dan perangkat baru tidak mendapat sesi sebelum disetujui.
+    pub fn login_device(
+        &self,
+        password: &str,
+        client: &str,
+        device_key: &str,
+        device_name: &str,
+    ) -> Result<String, AuthError> {
+        validate_device_key(device_key)?;
+        self.verify_password(password, client)?;
+        let (id, status) = self.register_device(device_key, device_name, client)?;
+        match status {
+            DeviceStatus::Approved => self.issue_session(Some(id)),
+            DeviceStatus::Pending => Err(AuthError::DevicePending),
+            DeviceStatus::Revoked => Err(AuthError::DeviceRevoked),
+        }
+    }
+
+    /// Mencatat perangkat yang dikenal, atau membuat catatan baru dengan status menunggu.
+    fn register_device(
+        &self,
+        key: &str,
+        name: &str,
+        ip: &str,
+    ) -> Result<(i64, DeviceStatus), AuthError> {
+        let key_hash = sha256_hex(key);
+        let now = now_ms();
+        let conn = self.conn();
+        let existing: Option<(i64, String)> = conn
+            .query_row(
+                "SELECT id, status FROM devices WHERE key_hash = ?1",
+                params![key_hash],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(internal)?;
+        if let Some((id, status)) = existing {
+            conn.execute(
+                "UPDATE devices SET last_seen_ms = ?1, last_ip = ?2 WHERE id = ?3",
+                params![now, ip, id],
+            )
+            .map_err(internal)?;
+            return Ok((id, DeviceStatus::parse(&status)?));
+        }
+
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM devices", [], |r| r.get(0))
+            .map_err(internal)?;
+        if count >= MAX_DEVICES {
+            return Err(AuthError::TooManyDevices);
+        }
+        conn.execute(
+            "INSERT INTO devices (key_hash, name, status, first_seen_ms, last_seen_ms, last_ip)
+             VALUES (?1, ?2, 'pending', ?3, ?3, ?4)",
+            params![key_hash, clean_device_name(name), now, ip],
+        )
+        .map_err(internal)?;
+        Ok((conn.last_insert_rowid(), DeviceStatus::Pending))
+    }
+
+    pub fn list_devices(&self) -> Result<Vec<DeviceInfo>, AuthError> {
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, name, status, first_seen_ms, last_seen_ms, last_ip
+                 FROM devices ORDER BY last_seen_ms DESC",
+            )
+            .map_err(internal)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(DeviceInfo {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    status: r.get(2)?,
+                    first_seen_ms: r.get(3)?,
+                    last_seen_ms: r.get(4)?,
+                    last_ip: r.get(5)?,
+                })
+            })
+            .map_err(internal)?;
+        let list = rows.collect::<Result<Vec<_>, _>>().map_err(internal);
+        list
+    }
+
+    /// Menyetujui atau mencabut perangkat. Mencabut juga menutup semua sesi milik perangkat itu.
+    /// Mengembalikan `false` jika ID tidak ada.
+    pub fn set_device_status(&self, id: i64, status: DeviceStatus) -> Result<bool, AuthError> {
+        let conn = self.conn();
+        let changed = conn
+            .execute(
+                "UPDATE devices SET status = ?1 WHERE id = ?2",
+                params![status.as_str(), id],
+            )
+            .map_err(internal)?;
+        if changed > 0 && status == DeviceStatus::Revoked {
+            conn.execute(
+                "UPDATE sessions SET revoked = 1 WHERE device_id = ?1",
+                params![id],
+            )
+            .map_err(internal)?;
+        }
+        Ok(changed > 0)
     }
 }

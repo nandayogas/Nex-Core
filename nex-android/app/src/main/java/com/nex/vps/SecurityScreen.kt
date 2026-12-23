@@ -33,7 +33,8 @@ import org.json.JSONObject
 private class SecurityData(
     val sessions: List<JSONObject>,
     val clients: List<JSONObject>,
-    val shares: List<JSONObject>
+    val shares: List<JSONObject>,
+    val devices: List<JSONObject>
 )
 
 private fun secCall(base: String, token: String, method: String, path: String, body: JSONObject? = null): JSONObject {
@@ -58,6 +59,13 @@ private fun listOf(json: JSONObject, name: String): List<JSONObject> {
 
 private fun time(ms: Long): String = DateFormat.getDateTimeInstance().format(Date(ms))
 
+private fun deviceStatusLabel(status: String): String = when (status) {
+    "pending" -> "Menunggu persetujuan"
+    "approved" -> "Disetujui"
+    "revoked" -> "Dicabut"
+    else -> status
+}
+
 /** Sesi login, koneksi aktif, dan link bagikan. Semua data dari server. */
 @Composable
 fun SecurityScreen(base: String, onBack: () -> Unit) {
@@ -81,7 +89,8 @@ fun SecurityScreen(base: String, onBack: () -> Unit) {
                     SecurityData(
                         listOf(secCall(base, t, "GET", "/api/sessions"), "sessions"),
                         listOf(secCall(base, t, "GET", "/api/clients"), "clients"),
-                        listOf(secCall(base, t, "GET", "/api/shares"), "shares")
+                        listOf(secCall(base, t, "GET", "/api/shares"), "shares"),
+                        listOf(secCall(base, t, "GET", "/api/devices"), "devices")
                     )
                 }
             } catch (e: ApiException) {
@@ -135,6 +144,29 @@ fun SecurityScreen(base: String, onBack: () -> Unit) {
 
         TextButton(enabled = !busy, onClick = { load(current) }) { Text("Muat ulang") }
         data?.let { d ->
+
+        Text("Perangkat", color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
+        Text("Perangkat lain di Wi-Fi harus disetujui di sini sebelum bisa login.", color = NexColors.TextSecondary)
+        if (d.devices.isEmpty()) Text("Belum ada perangkat yang mencoba login.", color = NexColors.TextSecondary)
+        d.devices.forEach { dev ->
+            val id = dev.getLong("id")
+            val status = dev.getString("status")
+            NexCard {
+                Text(dev.getString("name"), color = NexColors.TextPrimary)
+                Text("${deviceStatusLabel(status)} · ${dev.getString("last_ip")}", color = NexColors.TextSecondary)
+                Text("Terakhir: ${time(dev.getLong("last_seen_ms"))}", color = NexColors.TextSecondary)
+                if (status != "approved") {
+                    TextButton(enabled = !busy, onClick = {
+                        load(current) { secCall(base, current, "POST", "/api/devices/approve", JSONObject().put("id", id)) }
+                    }) { Text("Setujui", color = NexColors.Online) }
+                }
+                if (status != "revoked") {
+                    TextButton(enabled = !busy, onClick = {
+                        load(current) { secCall(base, current, "POST", "/api/devices/revoke", JSONObject().put("id", id)) }
+                    }) { Text(if (status == "pending") "Tolak" else "Cabut", color = NexColors.Danger) }
+                }
+            }
+        }
 
         Text("Sesi login", color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
         d.sessions.forEach { s ->
