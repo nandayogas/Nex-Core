@@ -54,7 +54,7 @@
 - [x] Daftar koneksi aktif
 - [x] Kelola sesi (lihat dan cabut)
 - [ ] LAN discovery
-- [ ] Remote access aman (VPN atau tunnel)
+- [x] Remote access aman lewat Tailscale (menunggu konfirmasi build)
 - [ ] Otorisasi perangkat
 - [ ] HTTPS
 - [ ] Security Center di Android

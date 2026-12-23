@@ -21,7 +21,7 @@ Tata letak mengikuti sketsa desain: app bar dengan menu, kartu status dengan ilu
 - Home: status server, uptime, koneksi aktif, CPU core, RAM dengan riwayat, storage, kecepatan jaringan, dan tombol Start, Stop, Restart.
 - Cloud: pemakaian storage perangkat, kartu Cloud Anda, dan daftar folder server setelah login admin.
 - Tools: Web Hosting, App Manager, Developer Tools.
-- Network: IP Wi-Fi, traffic hari ini, koneksi aktif, port server, dan akses LAN.
+- Network: IP Wi-Fi, traffic hari ini, koneksi aktif, port server, akses LAN, dan akses Tailscale (VPN).
 - Settings: profil perangkat, lalu baris menu untuk info perangkat, diagnosis, log server, dan tentang aplikasi.
 
 Setiap layar lanjutan (File Manager, App Manager, Web Hosting, Developer Tools, Security Center) memakai layout yang sama. Logika dan API-nya tidak berubah.
