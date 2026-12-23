@@ -1,7 +1,9 @@
 package com.nex.vps
 
 import android.net.TrafficStats
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -16,22 +18,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nex.vps.ui.theme.NexColors
-import kotlinx.coroutines.delay
 
 private const val NET_HISTORY = 30
 
+/** Lebar minimal (dp) untuk tata letak dua kolom di tablet. */
+private const val WIDE_LAYOUT_DP = 640
+
 /**
- * Layout Dashboard mengikuti sketsa: hero status, uptime dan koneksi, grid metrik 2x2 dengan grafik,
- * tombol Start/Stop/Restart, lalu aktivitas terbaru. Hanya menampilkan data nyata:
+ * Overview bergaya control room. Semua angka tetap berasal dari sumber nyata:
  * - Status, alamat, uptime, dan koneksi aktif dari engine.
  * - CPU, RAM, baterai, dan suhu dari engine (/api/status, kolom resources dan power).
  * - Storage dan jumlah core dari DeviceInfo. Riwayat RAM dikumpulkan dari sampel aplikasi.
  * - Kecepatan jaringan dari TrafficStats.
  * Data yang belum bisa dibaca ditampilkan "—", tidak diisi angka tiruan.
+ * Warna titik status menunjukkan level: hijau normal, amber peringatan, merah kritis.
  */
 @Composable
 fun DashboardScreen(
@@ -58,9 +63,32 @@ fun DashboardScreen(
     val busy = serverState == "STARTING" || serverState == "STOPPING"
     val (label, color) = serverStateLabel(serverState)
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        if (PowerPolicy.saverActive) SaverBanner()
-        NexCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // RAM dari /proc lebih akurat. Jika belum tersedia, pakai data DeviceInfo.
+    val usedRamGb: Double? = when {
+        ramTotalMb != null && ramAvailableMb != null -> (ramTotalMb - ramAvailableMb) / 1024.0
+        else -> device?.let { it.totalRamGb - it.availRamGb }
+    }
+    val totalRamGb: Double? = ramTotalMb?.let { it / 1024.0 } ?: device?.totalRamGb
+    val ramPercent: Float? = if (usedRamGb != null && totalRamGb != null && totalRamGb > 0.0) {
+        (usedRamGb / totalRamGb * 100.0).toFloat()
+    } else {
+        null
+    }
+
+    val usedStorage = device?.let { it.storageTotalGb - it.storageFreeGb }
+    val storagePercent: Float? = if (device != null && usedStorage != null && device.storageTotalGb > 0) {
+        (usedStorage / device.storageTotalGb * 100).toFloat()
+    } else {
+        null
+    }
+
+    val uptimeText = uptimeSecs?.let { "%02d:%02d:%02d".format(it / 3600, it % 3600 / 60, it % 60) } ?: "—"
+    val cpuSub = (device?.let { "${it.cpuCores} core" } ?: "belum tersedia") +
+        (tempC?.let { " · %.0f°C".format(it) } ?: "")
+
+    // Bagian-bagian Overview. Dipakai ulang di tata letak ponsel dan tablet.
+    val hero: @Composable () -> Unit = {
+        NexCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -89,79 +117,149 @@ fun DashboardScreen(
                     )
                 }
             }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            MetricTile(
-                "Uptime",
-                uptimeSecs?.let { "%02d:%02d:%02d".format(it / 3600, it % 3600 / 60, it % 60) } ?: "—",
-                if (uptimeSecs != null) "sejak Start" else "server mati",
-                Modifier.weight(1f),
-            )
-            MetricTile(
-                "Koneksi aktif",
-                activeClients?.toString() ?: "—",
-                if (activeClients != null) "IP, 5 menit terakhir" else "server mati",
-                Modifier.weight(1f),
-            )
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            MetricTile(
-                "CPU",
-                cpuPercent?.let { "%.0f%%".format(it) } ?: "—",
-                (device?.let { "${it.cpuCores} core" } ?: "belum tersedia") +
-                    (tempC?.let { " · %.0f°C".format(it) } ?: ""),
-                Modifier.weight(1f),
-            )
-            // RAM dari /proc lebih akurat. Jika belum tersedia, pakai data DeviceInfo.
-            val usedRamGb: Double? = when {
-                ramTotalMb != null && ramAvailableMb != null -> (ramTotalMb - ramAvailableMb) / 1024.0
-                else -> device?.let { it.totalRamGb - it.availRamGb }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                StatChip(
+                    title = "Uptime",
+                    value = uptimeText,
+                    sub = if (uptimeSecs != null) "sejak Start" else "server mati",
+                    modifier = Modifier.weight(1f),
+                )
+                StatChip(
+                    title = "Koneksi aktif",
+                    value = activeClients?.toString() ?: "—",
+                    sub = if (activeClients != null) "IP, 5 menit terakhir" else "server mati",
+                    modifier = Modifier.weight(1f),
+                )
             }
-            val totalRamGb: Double? = ramTotalMb?.let { it / 1024.0 } ?: device?.totalRamGb
+        }
+    }
+
+    val metrics: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+            RingTile(
+                title = "CPU",
+                percent = cpuPercent,
+                centerText = cpuPercent?.let { "%.0f%%".format(it) } ?: "—",
+                sub = cpuSub,
+                modifier = Modifier.weight(1f),
+            )
             MetricTile(
-                "RAM",
-                usedRamGb?.let { "%.1f GB".format(it) } ?: "—",
-                totalRamGb?.let { "dari %.1f GB".format(it) } ?: "",
-                Modifier.weight(1f),
+                title = "RAM",
+                value = usedRamGb?.let { "%.1f GB".format(it) } ?: "—",
+                sub = totalRamGb?.let { "dari %.1f GB".format(it) } ?: "",
+                modifier = Modifier.weight(1f),
                 spark = ramHistory,
                 sparkMax = 1.0,
+                dot = usageColor(ramPercent),
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            val usedStorage = device?.let { it.storageTotalGb - it.storageFreeGb }
             MetricTile(
-                "Storage",
-                usedStorage?.let { "%.1f GB".format(it) } ?: "—",
-                device?.let { "dari %.1f GB".format(it.storageTotalGb) } ?: "",
-                Modifier.weight(1f),
+                title = "Storage",
+                value = usedStorage?.let { "%.1f GB".format(it) } ?: "—",
+                sub = device?.let { "dari %.1f GB".format(it.storageTotalGb) } ?: "",
+                modifier = Modifier.weight(1f),
+                dot = usageColor(storagePercent),
             )
             NetworkTile(Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             MetricTile(
-                "Baterai",
-                batteryPercent?.let { "$it%" } ?: "—",
-                when (charging) {
+                title = "Baterai",
+                value = batteryPercent?.let { "$it%" } ?: "—",
+                sub = when (charging) {
                     true -> "sedang dicas"
                     false -> "tidak dicas"
                     null -> "belum tersedia"
                 },
-                Modifier.weight(1f),
+                modifier = Modifier.weight(1f),
+                dot = batteryColor(batteryPercent, charging),
             )
             MetricTile(
-                "Suhu",
-                tempC?.let { "%.1f°C".format(it) } ?: "—",
-                if (tempC != null) "sensor perangkat" else "belum tersedia",
-                Modifier.weight(1f),
+                title = "Suhu",
+                value = tempC?.let { "%.1f°C".format(it) } ?: "—",
+                sub = if (tempC != null) "sensor perangkat" else "belum tersedia",
+                modifier = Modifier.weight(1f),
+                dot = tempColor(tempC),
             )
         }
+    }
 
+    val controls: @Composable () -> Unit = {
         ControlRow(running = running, busy = busy, onStart = onStart, onStop = onStop, onRestart = onRestart)
+    }
 
+    val activity: @Composable () -> Unit = {
         ActivityCard(logs)
     }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        if (maxWidth >= WIDE_LAYOUT_DP.dp) {
+            // Tablet: kiri berisi status dan kontrol, kanan berisi panel metrik.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (PowerPolicy.saverActive) SaverBanner()
+                    hero()
+                    controls()
+                    activity()
+                }
+                Column(
+                    modifier = Modifier.weight(1.4f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    metrics()
+                }
+            }
+        } else {
+            // Ponsel: satu kolom, urutan seperti sketsa.
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                if (PowerPolicy.saverActive) SaverBanner()
+                hero()
+                metrics()
+                controls()
+                activity()
+            }
+        }
+    }
+}
+
+/** Warna level pemakaian. Ambang tampilan: 75% amber, 90% merah. */
+private fun usageColor(percent: Float?): Color = when {
+    percent == null -> NexColors.TextSecondary
+    percent >= 90f -> NexColors.Danger
+    percent >= 75f -> NexColors.Folder
+    else -> NexColors.Online
+}
+
+/** Suhu: 42 C amber dan 45 C merah, sama dengan ambang mode hemat dan kritis. */
+private fun tempColor(tempC: Float?): Color = when {
+    tempC == null -> NexColors.TextSecondary
+    tempC >= 45f -> NexColors.Danger
+    tempC >= 42f -> NexColors.Folder
+    else -> NexColors.Online
+}
+
+/** Baterai: saat dicas hijau. Tidak dicas: 20% amber dan 5% merah. */
+private fun batteryColor(percent: Int?, charging: Boolean?): Color = when {
+    percent == null -> NexColors.TextSecondary
+    charging == true -> NexColors.Online
+    percent <= 5 -> NexColors.Danger
+    percent <= 20 -> NexColors.Folder
+    else -> NexColors.Online
+}
+
+/** Warna baris log: error merah, peringatan amber, selainnya abu-abu. */
+private fun logColor(line: String): Color = when {
+    line.contains("error", ignoreCase = true) || line.contains("gagal", ignoreCase = true) -> NexColors.Danger
+    line.contains("peringatan", ignoreCase = true) || line.contains("warn", ignoreCase = true) -> NexColors.Folder
+    else -> NexColors.TextSecondary
 }
 
 /**
@@ -218,6 +316,20 @@ private fun formatRate(bytesPerSec: Double): String = when {
     else -> "%.1f MB/s".format(bytesPerSec / (1024 * 1024))
 }
 
+/** Judul kartu dengan titik status kecil di depannya. */
+@Composable
+private fun TileTitle(title: String, dot: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(dot),
+        )
+        Text(title, color = NexColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
 @Composable
 private fun MetricTile(
     title: String,
@@ -226,9 +338,10 @@ private fun MetricTile(
     modifier: Modifier,
     spark: List<Double> = emptyList(),
     sparkMax: Double? = null,
+    dot: Color = NexColors.TextSecondary,
 ) {
     NexCard(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, color = NexColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+        TileTitle(title, dot)
         Text(value, color = NexColors.TextPrimary, style = MaterialTheme.typography.headlineSmall)
         if (sub.isNotEmpty()) {
             Text(sub, color = NexColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
@@ -243,6 +356,50 @@ private fun MetricTile(
                 maxValue = sparkMax,
             )
         }
+    }
+}
+
+/** Kartu CPU dengan cincin pemakaian. Cincin kosong jika data belum tersedia. */
+@Composable
+private fun RingTile(
+    title: String,
+    percent: Float?,
+    centerText: String,
+    sub: String,
+    modifier: Modifier,
+) {
+    NexCard(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TileTitle(title, usageColor(percent))
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            UsageRing(
+                percent = percent?.div(100f),
+                centerText = centerText,
+                modifier = Modifier.size(96.dp),
+            )
+        }
+        Text(
+            sub,
+            color = NexColors.TextSecondary,
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** Dua angka ringkas di bagian atas Overview: uptime dan koneksi aktif. */
+@Composable
+private fun StatChip(title: String, value: String, sub: String, modifier: Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(NexColors.SurfaceRow)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(title, color = NexColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+        Text(value, color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
+        Text(sub, color = NexColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -286,8 +443,8 @@ private fun ControlRow(
             modifier = Modifier.weight(1f),
             shape = shape,
             colors = ButtonDefaults.buttonColors(
-                containerColor = NexColors.Primary,
-                contentColor = NexColors.TextPrimary,
+                containerColor = NexColors.Accent,
+                contentColor = NexColors.BackgroundDeep,
                 disabledContainerColor = NexColors.SurfaceRow,
                 disabledContentColor = NexColors.TextSecondary,
             ),
@@ -305,7 +462,7 @@ private fun ActivityCard(logs: String) {
             Text("(belum ada log)", color = NexColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
         } else {
             lines.forEach {
-                Text(it, color = NexColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                Text(it, color = logColor(it), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
