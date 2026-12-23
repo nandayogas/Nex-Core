@@ -9,8 +9,8 @@ fn temp(name: &str) -> PathBuf {
     p
 }
 
-fn make_source() -> PathBuf {
-    let src = temp("src");
+fn make_source(tag: &str) -> PathBuf {
+    let src = temp(tag);
     let db = rusqlite::Connection::open(src.join("nex.db")).unwrap();
     db.execute_batch("CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('halo');")
         .unwrap();
@@ -26,7 +26,7 @@ fn make_source() -> PathBuf {
 
 #[test]
 fn export_then_import_restores_db_and_files() {
-    let src = make_source();
+    let src = make_source("roundtrip-src");
     let archive = temp("archive").join("backup.zip");
     export(&src, &archive, "rahasia-backup").unwrap();
 
@@ -46,7 +46,7 @@ fn export_then_import_restores_db_and_files() {
 
 #[test]
 fn wrong_password_is_rejected_and_nothing_is_restored() {
-    let src = make_source();
+    let src = make_source("pw-src");
     let archive = temp("archive-pw").join("backup.zip");
     export(&src, &archive, "benar").unwrap();
 
@@ -57,7 +57,7 @@ fn wrong_password_is_rejected_and_nothing_is_restored() {
 
 #[test]
 fn import_replaces_existing_data_and_drops_stale_wal() {
-    let src = make_source();
+    let src = make_source("replace-src");
     let archive = temp("archive-replace").join("backup.zip");
     export(&src, &archive, "pw-1234").unwrap();
 
