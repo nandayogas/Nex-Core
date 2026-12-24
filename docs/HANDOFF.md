@@ -63,7 +63,7 @@ Rincian per item ada di `CHECKLIST.md`.
 | 4. Photo Backup & Recovery | Sebagian | Dedup dua tahap, WorkManager, backup terjadwal belum. |
 | 5. Network & Device Hub | Sebagian | HubScreen, klien hub, penemuan `_nex._tcp` di LAN belum. |
 | 6. Media Server | Kode direvisi, belum lolos CI | `src/media.rs`, `src/http/mod.rs`, `tests/media.rs`. Detail di `docs/PHASE-6-PLAN.md`. |
-| 7. App Center & Service Runtime | Belum | Layanan masih flag di database. Menunggu persetujuan Fase 6, lalu rencana di `docs/PHASE-7-PLAN.md`. |
+| 7. App Center & Service Runtime | Backend selesai, belum lolos CI. Layar Android belum diubah. | `src/services.rs`, `src/http/mod.rs` (`apps_*`), `tests/apps.rs`. Rencana: `docs/PHASE-7-PLAN.md`. |
 | 8. Home Automation | Belum | |
 | 9. Security Center | Sebagian | Security Center Android, audit log, HTTPS, otorisasi perangkat belum. |
 | 10. Advanced Hosting | Sebagian | Reverse proxy, Git deploy, banyak domain belum. |
@@ -72,8 +72,8 @@ Rincian per item ada di `CHECKLIST.md`.
 
 ## Keputusan yang masih menunggu pemilik
 
-1. Persetujuan Fase 6 (revisi sudah dikirim, belum lolos CI).
-2. Arti "install" di Fase 7 untuk Android non-root: usulan mengaktifkan modul bawaan APK, bukan runtime pihak ketiga (lihat `docs/PHASE-7-PLAN.md`).
+1. Fase 6 sudah disetujui pemilik, tetapi belum lolos CI.
+2. Fase 7: "install" berarti modul bawaan APK (sudah disetujui). Konfigurasi per modul dan unduhan paket belum diputuskan.
 3. Backup terjadwal: di Fase 8 (Automation) atau Fase 4 (Recovery).
 4. Dedup foto dengan cek ukuran dan waktu ubah dulu, lalu hash bila cocok (usulan Fase 4).
 
@@ -91,4 +91,4 @@ Rincian per item ada di `CHECKLIST.md`.
 1. Push revisi Fase 6 dan tunggu CI hijau (tab Actions). Kirim log error ke pengembang kalau ada yang merah.
 2. Jalankan tes Rust di Termux: `cd nex-core && CARGO_BUILD_JOBS=1 cargo test`.
 3. Uji Fase 2 di perangkat: baterai dan suhu tampil dan berubah saat dicas, serta fallback saat sysfs tidak bisa dibaca.
-4. Setelah pemilik menyetujui Fase 6, mulai Fase 7 dengan rencana di `docs/PHASE-7-PLAN.md`.
+4. Fase 7: setelah CI hijau, ubah layar App Manager Android ke `/api/apps` dan tambahkan kontrol install, uninstall, start, stop, restart.

@@ -77,12 +77,18 @@ Catatan: sampai saat ini belum ada fase yang memenuhi seluruh Definition of Done
 - [ ] Pemutar di Android (pemutaran saat ini hanya lewat browser)
 - [ ] DLNA dan Chromecast (di luar lingkup PRD saat ini)
 
-## Fase 7: App Center & Service Runtime [ ]
-- [~] Enam layanan bawaan dengan flag aktif di database (`services`)
-- [~] Layar App Manager di Android untuk menyalakan dan mematikan layanan
-- [ ] Lifecycle nyata: install, configure, start, stop, restart, update, uninstall
-- [ ] Status dari probe nyata, bukan dari flag. Saat ini `running` = server aktif dan layanan diaktifkan.
-- [ ] Rencana file: `docs/PHASE-7-PLAN.md` (menunggu persetujuan)
+## Fase 7: App Center & Service Runtime [~]
+- [x] Rencana disetujui: "install" berarti modul bawaan APK, runtime pihak ketiga ditunda
+- [x] Backend `GET /api/apps`: status dari pemeriksaan nyata (`running`, `stopped`, `down`, `uninstalled`)
+- [x] Backend install, uninstall, start, stop, restart, update (`/api/apps/*`), dengan tes di `tests/apps.rs`
+- [x] Uninstall tidak menghapus data pengguna (file di penyimpanan tetap ada)
+- [x] Aplikasi inti (Web Server, Database) tidak bisa dilepas atau dimatikan
+- [ ] Layar App Manager di Android masih memakai `/api/services`, belum `/api/apps`
+- [ ] Dashboard web untuk aplikasi
+- [ ] Configure: belum ada parameter per modul yang bisa diatur
+- [ ] Update: belum ada versi lain selain APK yang terpasang
+- [ ] Lolos CI (belum dikompilasi di sandbox)
+- [ ] Runtime pihak ketiga (Node, Python, PHP): ditunda di luar Fase 7
 
 ## Fase 8: Home Automation [ ]
 - [ ] Scheduler

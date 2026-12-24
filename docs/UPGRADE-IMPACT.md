@@ -104,6 +104,17 @@ Belum dimulai. Menunggu persetujuan per fase.
 - Data lama dipindah ke `pre-restore-<waktu>` (satu salinan terbaru), dan dikembalikan jika pemasangan gagal.
 - Dialog konfirmasi sebelum restore. `allowBackup="false"`.
 
+### Fase 7, App Center (backend selesai, belum lolos CI)
+
+- Tabel baru `service_installs` (aditif). Default aplikasi terpasang, jadi data lama tetap berlaku.
+- `services.rs`: `is_installed` dan `set_installed`. `is_enabled` sekarang juga mengembalikan false untuk aplikasi yang dilepas.
+- Route baru `GET /api/apps` (status dari pemeriksaan nyata), `POST /api/apps/install`, `uninstall`, `start`, `stop`, `restart`, `update`. Route `/api/services*` lama tidak diubah.
+- `/api/apps` dibebaskan dari gerbang layanan API, supaya API Server yang dimatikan tetap bisa dinyalakan lagi.
+- Uninstall tidak menghapus data di penyimpanan.
+- Update: tidak ada versi lain untuk diunduh, jadi balasannya `updated: false`.
+- Belum ada: configure per modul, layar Android, dashboard web untuk aplikasi.
+- Tes: `tests/apps.rs`. Belum dikompilasi di sandbox, karena akses crates.io ditolak.
+
 ### Fase 6, Media Server (revisi, belum dikompilasi di sandbox)
 
 - Tabel `media_items` (aditif, kolom `title`, `year`, `poster_path`, `subtitle_path` ditambahkan lewat `ALTER TABLE` jika belum ada). Baris lama tetap.

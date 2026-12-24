@@ -113,6 +113,10 @@ impl ServiceStore {
             "CREATE TABLE IF NOT EXISTS services (
                  id TEXT PRIMARY KEY,
                  enabled INTEGER NOT NULL DEFAULT 1
+             );
+             CREATE TABLE IF NOT EXISTS service_installs (
+                 id TEXT PRIMARY KEY,
+                 installed INTEGER NOT NULL DEFAULT 1
              );",
         )?;
         Ok(Self {
@@ -130,6 +134,9 @@ impl ServiceStore {
         if !id.toggleable() {
             return true;
         }
+        if !self.is_installed(id) {
+            return false;
+        }
         let row: rusqlite::Result<Option<i64>> = self
             .conn()
             .query_row(
@@ -139,6 +146,38 @@ impl ServiceStore {
             )
             .optional();
         !matches!(row, Ok(Some(0)))
+    }
+
+    /// Aplikasi terpasang. Aplikasi inti selalu terpasang. Default aplikasi lain juga terpasang.
+    /// Jika database gagal dibaca, dianggap terpasang, sama seperti `is_enabled`.
+    pub fn is_installed(&self, id: ServiceId) -> bool {
+        if !id.toggleable() {
+            return true;
+        }
+        let row: rusqlite::Result<Option<i64>> = self
+            .conn()
+            .query_row(
+                "SELECT installed FROM service_installs WHERE id = ?1",
+                params![id.key()],
+                |r| r.get(0),
+            )
+            .optional();
+        !matches!(row, Ok(Some(0)))
+    }
+
+    /// Memasang atau melepas aplikasi. Data di penyimpanan tidak disentuh.
+    pub fn set_installed(&self, id: ServiceId, installed: bool) -> Result<(), ServiceError> {
+        if !id.toggleable() {
+            return Err(ServiceError::NotToggleable);
+        }
+        self.conn()
+            .execute(
+                "INSERT INTO service_installs (id, installed) VALUES (?1, ?2)
+                 ON CONFLICT(id) DO UPDATE SET installed = excluded.installed",
+                params![id.key(), installed as i64],
+            )
+            .map_err(internal)?;
+        Ok(())
     }
 
     pub fn set_enabled(&self, id: ServiceId, enabled: bool) -> Result<(), ServiceError> {

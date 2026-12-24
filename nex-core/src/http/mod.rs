@@ -856,7 +856,10 @@ async fn sites_delete(
 /// Rute yang tetap bisa dipakai walau API Server dimatikan:
 /// health, login, dan daftar layanan itu sendiri (supaya bisa dinyalakan lagi).
 fn api_exempt(path: &str) -> bool {
-    path == "/api/health" || path.starts_with("/api/auth/") || path.starts_with("/api/services")
+    path == "/api/health"
+        || path.starts_with("/api/auth/")
+        || path.starts_with("/api/services")
+        || path.starts_with("/api/apps")
 }
 
 /// Menolak permintaan ke layanan yang sedang dimatikan, sebelum handler dijalankan.
@@ -916,6 +919,215 @@ async fn services_list(_auth: Authed, State(engine): State<ServerEngine>) -> Res
         })
         .collect();
     Json(json!({ "services": items })).into_response()
+}
+
+// ---------- Fase 7: app center ----------
+
+#[derive(Deserialize)]
+struct AppBody {
+    id: String,
+}
+
+/// Status dari pemeriksaan nyata. Flag hanya dipakai untuk membedakan "stopped" dan "uninstalled".
+fn app_status(engine: &ServerEngine, id: ServiceId, server_up: bool, listener_up: bool) -> &'static str {
+    if !engine.services().is_installed(id) {
+        return "uninstalled";
+    }
+    if !engine.services().is_enabled(id) {
+        return "stopped";
+    }
+    let ok = match id {
+        ServiceId::WebServer => server_up && listener_up,
+        ServiceId::Database => engine.kv().collections().is_ok(),
+        ServiceId::ApiServer | ServiceId::WebsiteHosting => server_up && listener_up,
+        ServiceId::FileServer => listener_up && engine.storage().root().is_dir(),
+        ServiceId::MediaServer => listener_up && engine.media().list("", "").is_ok(),
+    };
+    if ok {
+        "running"
+    } else {
+        "down"
+    }
+}
+
+fn app_json(
+    engine: &ServerEngine,
+    id: ServiceId,
+    server_up: bool,
+    listener_up: bool,
+) -> serde_json::Value {
+    json!({
+        "id": id.key(),
+        "label": id.label(),
+        "toggleable": id.toggleable(),
+        "installed": engine.services().is_installed(id),
+        "enabled": engine.services().is_enabled(id),
+        "status": app_status(engine, id, server_up, listener_up),
+        "version": env!("CARGO_PKG_VERSION"),
+        "detail": id.detail(engine.addr().port()),
+    })
+}
+
+async fn app_probe(engine: &ServerEngine) -> (bool, bool) {
+    let server_up = engine.state().await == ServerState::Running;
+    let listener_up = server_up && listener_reachable(engine.addr()).await;
+    (server_up, listener_up)
+}
+
+async fn app_reply(engine: &ServerEngine, id: ServiceId) -> Response {
+    let (server_up, listener_up) = app_probe(engine).await;
+    Json(app_json(engine, id, server_up, listener_up)).into_response()
+}
+
+fn app_store_error(e: ServiceError) -> Response {
+    match e {
+        ServiceError::NotToggleable => {
+            error_response(StatusCode::BAD_REQUEST, "aplikasi inti tidak bisa diubah")
+        }
+        ServiceError::Internal(msg) => {
+            error!(error = %msg, "kesalahan penyimpanan aplikasi");
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan internal")
+        }
+    }
+}
+
+fn app_id(body: &AppBody) -> Result<ServiceId, Response> {
+    ServiceId::from_key(&body.id)
+        .ok_or_else(|| error_response(StatusCode::NOT_FOUND, "aplikasi tidak ditemukan"))
+}
+
+/// Daftar aplikasi dengan status hasil pemeriksaan nyata.
+async fn apps_list(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    let (server_up, listener_up) = app_probe(&engine).await;
+    let apps: Vec<serde_json::Value> = ServiceId::ALL
+        .into_iter()
+        .map(|id| app_json(&engine, id, server_up, listener_up))
+        .collect();
+    Json(json!({ "apps": apps })).into_response()
+}
+
+/// Memasang aplikasi bawaan lalu menyalakannya. Data pengguna tidak disentuh.
+async fn apps_install(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<AppBody>,
+) -> Response {
+    let id = match app_id(&body) {
+        Ok(id) => id,
+        Err(res) => return res,
+    };
+    if let Err(e) = engine.services().set_installed(id, true) {
+        return app_store_error(e);
+    }
+    if let Err(e) = engine.services().set_enabled(id, true) {
+        return app_store_error(e);
+    }
+    app_reply(&engine, id).await
+}
+
+/// Melepas aplikasi dari daftar aktif. Data di penyimpanan tidak dihapus.
+async fn apps_uninstall(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<AppBody>,
+) -> Response {
+    let id = match app_id(&body) {
+        Ok(id) => id,
+        Err(res) => return res,
+    };
+    if !id.toggleable() {
+        return error_response(StatusCode::BAD_REQUEST, "aplikasi inti tidak bisa dilepas");
+    }
+    if let Err(e) = engine.services().set_enabled(id, false) {
+        return app_store_error(e);
+    }
+    if let Err(e) = engine.services().set_installed(id, false) {
+        return app_store_error(e);
+    }
+    app_reply(&engine, id).await
+}
+
+async fn apps_start(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<AppBody>,
+) -> Response {
+    let id = match app_id(&body) {
+        Ok(id) => id,
+        Err(res) => return res,
+    };
+    if !id.toggleable() {
+        return error_response(StatusCode::BAD_REQUEST, "aplikasi inti selalu aktif");
+    }
+    if !engine.services().is_installed(id) {
+        return error_response(StatusCode::CONFLICT, "pasang aplikasi dulu sebelum dijalankan");
+    }
+    if let Err(e) = engine.services().set_enabled(id, true) {
+        return app_store_error(e);
+    }
+    app_reply(&engine, id).await
+}
+
+async fn apps_stop(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<AppBody>,
+) -> Response {
+    let id = match app_id(&body) {
+        Ok(id) => id,
+        Err(res) => return res,
+    };
+    if !id.toggleable() {
+        return error_response(StatusCode::BAD_REQUEST, "aplikasi inti selalu aktif");
+    }
+    if let Err(e) = engine.services().set_enabled(id, false) {
+        return app_store_error(e);
+    }
+    app_reply(&engine, id).await
+}
+
+/// Mematikan lalu menyalakan lagi. Untuk aplikasi bawaan, ini menerapkan ulang gerbang layanan.
+async fn apps_restart(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<AppBody>,
+) -> Response {
+    let id = match app_id(&body) {
+        Ok(id) => id,
+        Err(res) => return res,
+    };
+    if !id.toggleable() {
+        return error_response(StatusCode::BAD_REQUEST, "aplikasi inti selalu aktif");
+    }
+    if !engine.services().is_installed(id) {
+        return error_response(StatusCode::CONFLICT, "pasang aplikasi dulu sebelum dijalankan");
+    }
+    if let Err(e) = engine.services().set_enabled(id, false) {
+        return app_store_error(e);
+    }
+    if let Err(e) = engine.services().set_enabled(id, true) {
+        return app_store_error(e);
+    }
+    app_reply(&engine, id).await
+}
+
+/// Aplikasi bawaan hanya berubah lewat rilis APK, jadi tidak ada versi lain untuk diunduh.
+async fn apps_update(
+    _auth: Authed,
+    State(_engine): State<ServerEngine>,
+    Json(body): Json<AppBody>,
+) -> Response {
+    let id = match app_id(&body) {
+        Ok(id) => id,
+        Err(res) => return res,
+    };
+    Json(json!({
+        "id": id.key(),
+        "updated": false,
+        "version": env!("CARGO_PKG_VERSION"),
+        "message": "sudah versi terbaru. Modul bawaan hanya berubah lewat rilis APK.",
+    }))
+    .into_response()
 }
 
 #[derive(Deserialize)]
@@ -2262,6 +2474,13 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/sites/delete", post(sites_delete))
         .route("/api/services", get(services_list))
         .route("/api/services/toggle", post(services_toggle))
+        .route("/api/apps", get(apps_list))
+        .route("/api/apps/install", post(apps_install))
+        .route("/api/apps/uninstall", post(apps_uninstall))
+        .route("/api/apps/start", post(apps_start))
+        .route("/api/apps/stop", post(apps_stop))
+        .route("/api/apps/restart", post(apps_restart))
+        .route("/api/apps/update", post(apps_update))
         .route("/api/db", get(db_collections))
         .route("/api/db/items", get(db_items))
         .route("/api/db/set", post(db_set))

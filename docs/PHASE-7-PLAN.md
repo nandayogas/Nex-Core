@@ -1,7 +1,7 @@
 # Rencana Fase 7: App Center dan Service Runtime
 
-Status: rencana, menunggu persetujuan. Belum ada kode yang diubah.
-Prasyarat: Fase 6 (Media Server) harus disetujui dulu. Saat ini kodenya ditulis tapi belum dikompilasi dan belum diuji (lihat `UPGRADE-IMPACT.md`).
+Status: disetujui pemilik (install = modul bawaan APK). Backend sudah ditulis, belum lolos CI. Layar Android belum diubah.
+Prasyarat: Fase 6 disetujui pemilik (sudah). Fase 6 belum lolos CI.
 
 ## Kondisi sekarang (audit)
 

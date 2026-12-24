@@ -42,7 +42,7 @@ Penomoran mengikuti PRD. Rincian per item ada di `CHECKLIST.md`.
 | 4. Photo Backup & Recovery | Sebagian | Unggah foto, dedup SHA-256, versi, restore, backup terenkripsi. Dedup dua tahap dan backup otomatis belum. |
 | 5. Network & Device Hub | Sebagian | Hub backend, pairing, riwayat request, akses Tailscale. Layar hub dan penemuan LAN belum. |
 | 6. Media Server | Kode direvisi | Pemindaian `media/`, streaming Range, poster, subtitle. Belum lolos CI. |
-| 7. App Center & Service Runtime | Belum | Layanan masih flag di database. Lifecycle nyata belum. Rencana ada di `docs/PHASE-7-PLAN.md`. |
+| 7. App Center & Service Runtime | Backend selesai, belum lolos CI | `/api/apps` dengan status dari pemeriksaan nyata. Install, uninstall, start, stop, restart. Layar Android belum diubah. |
 | 8. Home Automation | Belum | |
 | 9. Security Center | Sebagian | Login lockout, sesi, rate limit, API token. Security Center Android, audit log, HTTPS belum. |
 | 10. Advanced Hosting | Sebagian | Situs statis, hostname per situs, log akses. Reverse proxy dan Git deploy belum. |
@@ -64,6 +64,7 @@ Fase dikerjakan berurutan, dan setiap fase menunggu persetujuan pemilik.
 - App Manager: lihat dan nyalakan atau matikan layanan.
 - Network Center: IP Wi-Fi, traffic hari ini, akses LAN, port server, dan akses Tailscale.
 - Developer Tools: tab untuk menguji endpoint.
+- Aplikasi (`/api/apps`): status dari pemeriksaan nyata, dan install, uninstall, start, stop, restart. Aplikasi inti tidak bisa dilepas.
 - Settings > Backup: ekspor dan impor backup terenkripsi.
 
 **API (ringkasan)**
