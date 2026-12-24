@@ -28,6 +28,25 @@ pub struct Site {
     pub active: bool,
 }
 
+/// Konfigurasi hostname publik satu situs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PublicConfig {
+    pub site: String,
+    pub public_host: String,
+    pub scheme: String,
+    pub updated_at: i64,
+}
+
+/// Satu catatan deploy situs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeployEvent {
+    pub site: String,
+    pub source: String,
+    pub status: String,
+    pub message: String,
+    pub created_at: i64,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum SiteError {
     InvalidName,
@@ -35,6 +54,26 @@ pub enum SiteError {
     NotFound,
     Internal(String),
 }
+
+/// Phase 1 hosting publik: konfigurasi hostname publik dan riwayat deploy.
+/// Hanya menyimpan data. Tidak membuka port dan tidak membuat tunnel.
+const PUBLIC_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS site_public (
+    site TEXT PRIMARY KEY,
+    public_host TEXT NOT NULL UNIQUE,
+    scheme TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS site_deploy_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    site TEXT NOT NULL,
+    source TEXT NOT NULL,
+    status TEXT NOT NULL,
+    message TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);";
+
+/// Batas riwayat deploy yang disimpan. Baris paling lama dibuang.
+const MAX_DEPLOY_ROWS: i64 = 1000;
 
 /// Batas jumlah baris log akses. Baris paling lama dibuang agar penyimpanan tetap kecil.
 const MAX_ACCESS_ROWS: i64 = 5000;
@@ -151,6 +190,7 @@ impl SiteStore {
              );",
         )?;
         conn.execute_batch(ACCESS_SCHEMA)?;
+        conn.execute_batch(PUBLIC_SCHEMA)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -295,11 +335,142 @@ impl SiteStore {
         self.conn()
             .execute("DELETE FROM site_domain WHERE site = ?1", params![name])
             .map_err(internal)?;
+        self.conn()
+            .execute("DELETE FROM site_public WHERE site = ?1", params![name])
+            .map_err(internal)?;
         if changed == 0 {
             Err(SiteError::NotFound)
         } else {
             Ok(())
         }
+    }
+
+    /// Mengatur hostname publik satu situs. Hanya menyimpan konfigurasi.
+    /// Satu hostname publik hanya boleh dipakai satu situs.
+    pub fn set_public(&self, site: &str, public_host: &str, scheme: &str) -> Result<PublicConfig, SiteError> {
+        if !valid_name(site) || !valid_hostname(public_host) || (scheme != "https" && scheme != "http") {
+            return Err(SiteError::InvalidName);
+        }
+        let conn = self.conn();
+        let exists = conn
+            .query_row("SELECT 1 FROM sites WHERE name = ?1", params![site], |_| Ok(()))
+            .optional()
+            .map_err(internal)?
+            .is_some();
+        if !exists {
+            return Err(SiteError::NotFound);
+        }
+        let taken: Option<String> = conn
+            .query_row(
+                "SELECT site FROM site_public WHERE public_host = ?1 AND site <> ?2",
+                params![public_host, site],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(internal)?;
+        if taken.is_some() {
+            return Err(SiteError::Exists);
+        }
+        let ts = now_secs();
+        conn.execute(
+            "INSERT INTO site_public (site, public_host, scheme, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(site) DO UPDATE SET public_host = excluded.public_host,
+                 scheme = excluded.scheme, updated_at = excluded.updated_at",
+            params![site, public_host, scheme, ts],
+        )
+        .map_err(internal)?;
+        Ok(PublicConfig {
+            site: site.to_string(),
+            public_host: public_host.to_string(),
+            scheme: scheme.to_string(),
+            updated_at: ts,
+        })
+    }
+
+    /// Menghapus konfigurasi hostname publik. `NotFound` jika situs belum punya konfigurasi.
+    pub fn remove_public(&self, site: &str) -> Result<(), SiteError> {
+        let changed = self
+            .conn()
+            .execute("DELETE FROM site_public WHERE site = ?1", params![site])
+            .map_err(internal)?;
+        if changed == 0 {
+            Err(SiteError::NotFound)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn public_all(&self) -> Result<Vec<PublicConfig>, SiteError> {
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare("SELECT site, public_host, scheme, updated_at FROM site_public ORDER BY site")
+            .map_err(internal)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(PublicConfig {
+                    site: r.get(0)?,
+                    public_host: r.get(1)?,
+                    scheme: r.get(2)?,
+                    updated_at: r.get(3)?,
+                })
+            })
+            .map_err(internal)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(internal)
+    }
+
+    /// Jumlah kunjungan yang masih tersimpan di log akses. Log dibatasi `MAX_ACCESS_ROWS`,
+    /// jadi angka ini adalah hitungan dari log terbaru, bukan total sepanjang waktu.
+    pub fn access_count(&self, site: &str) -> Result<i64, SiteError> {
+        self.conn()
+            .query_row(
+                "SELECT COUNT(*) FROM site_access WHERE site = ?1",
+                params![site],
+                |r| r.get(0),
+            )
+            .map_err(internal)
+    }
+
+    pub fn record_deploy(&self, site: &str, source: &str, status: &str, message: &str) -> Result<(), SiteError> {
+        let ts = now_secs();
+        let conn = self.conn();
+        conn.execute(
+            "INSERT INTO site_deploy_events (site, source, status, message, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![site, source, status, message, ts],
+        )
+        .map_err(internal)?;
+        conn.execute(
+            "DELETE FROM site_deploy_events WHERE id <= (SELECT MAX(id) FROM site_deploy_events) - ?1",
+            params![MAX_DEPLOY_ROWS],
+        )
+        .map_err(internal)?;
+        Ok(())
+    }
+
+    /// Riwayat deploy satu situs, terbaru dulu.
+    pub fn deploy_events(&self, site: &str, limit: i64) -> Result<Vec<DeployEvent>, SiteError> {
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare(
+                "SELECT site, source, status, message, created_at FROM site_deploy_events
+                 WHERE site = ?1 ORDER BY id DESC LIMIT ?2",
+            )
+            .map_err(internal)?;
+        let rows = stmt
+            .query_map(params![site, limit], |r| {
+                Ok(DeployEvent {
+                    site: r.get(0)?,
+                    source: r.get(1)?,
+                    status: r.get(2)?,
+                    message: r.get(3)?,
+                    created_at: r.get(4)?,
+                })
+            })
+            .map_err(internal)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(internal)
+    }
+
+    pub fn last_deploy(&self, site: &str) -> Result<Option<DeployEvent>, SiteError> {
+        Ok(self.deploy_events(site, 1)?.into_iter().next())
     }
 
     /// `true` hanya jika situs terdaftar dan aktif.
@@ -398,4 +569,11 @@ pub fn mime_for(path: &Path) -> &'static str {
         Some("woff2") => "font/woff2",
         _ => "application/octet-stream",
     }
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }

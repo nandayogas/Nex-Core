@@ -23,7 +23,7 @@ use tracing::{error, info};
 use super::{error_response, site_error, Authed, SessionOnly};
 use crate::{
     deploy::{self, DeployError, DeployReport, Sink},
-    engine::ServerEngine,
+    engine::{ServerEngine, ServerState},
     proxy::{self, ProxyError, ProxyRoute},
     services::ServiceId,
     sites::SiteError,
@@ -40,6 +40,10 @@ pub(super) fn routes() -> Router<ServerEngine> {
         .route("/api/proxy/create", post(proxy_create))
         .route("/api/proxy/toggle", post(proxy_toggle))
         .route("/api/proxy/delete", post(proxy_delete))
+        .route("/api/hosting/status", get(hosting_status))
+        .route("/api/hosting/health", get(hosting_health))
+        .route("/api/hosting/public", post(hosting_public_set))
+        .route("/api/hosting/public/remove", post(hosting_public_remove))
 }
 
 // ---------- Banyak domain ----------
@@ -250,6 +254,12 @@ async fn sites_deploy(
     match result {
         Ok(Ok(report)) => {
             info!(site = %body.name, repo = %body.repo, branch = %body.branch, files = report.files, "deploy situs selesai");
+            let _ = engine.sites().record_deploy(
+                &body.name,
+                "github",
+                "ok",
+                &format!("{}@{}, {} berkas", body.repo, body.branch, report.files),
+            );
             Json(json!({
                 "name": body.name,
                 "repo": body.repo,
@@ -259,7 +269,10 @@ async fn sites_deploy(
             }))
             .into_response()
         }
-        Ok(Err(e)) => deploy_error(e),
+        Ok(Err(e)) => {
+            let _ = engine.sites().record_deploy(&body.name, "github", "error", "deploy gagal");
+            deploy_error(e)
+        }
         Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan internal"),
     }
 }
@@ -419,5 +432,140 @@ pub(super) async fn proxy_request(engine: ServerEngine, route: ProxyRoute, req: 
                 .unwrap_or_else(|_| error_response(StatusCode::BAD_GATEWAY, "respons tidak valid"))
         }
         Err(e) => proxy_error(e),
+    }
+}
+
+// ---------- Hosting publik, Phase 1 ----------
+// Hanya konfigurasi dan status. Tidak membuka port, tidak membuat tunnel, dan tidak
+// mempublikasikan situs. Tunnel menyusul di Phase 2.
+
+#[derive(Deserialize)]
+struct PublicBody {
+    name: String,
+    public_host: String,
+    #[serde(default = "default_scheme")]
+    scheme: String,
+}
+
+#[derive(Deserialize)]
+struct PublicRemoveBody {
+    name: String,
+}
+
+fn default_scheme() -> String {
+    "https".to_string()
+}
+
+/// Status setiap situs. Kesalahan database dikembalikan, tidak ditelan.
+fn site_rows(engine: &ServerEngine) -> Result<Vec<serde_json::Value>, SiteError> {
+    let sites = engine.sites().list()?;
+    let public = engine.sites().public_all()?;
+    sites
+        .iter()
+        .map(|site| -> Result<serde_json::Value, SiteError> {
+            let domains = engine.sites().domains(&site.name)?;
+            let config = public.iter().find(|p| p.site == site.name);
+            Ok(json!({
+                "name": site.name,
+                "active": site.active,
+                "domains": domains,
+                "ready": site.active && !domains.is_empty(),
+                "public": config,
+                "visits_logged": engine.sites().access_count(&site.name)?,
+                "last_deploy": engine.sites().last_deploy(&site.name)?,
+            }))
+        })
+        .collect()
+}
+
+/// (server berjalan, listener bisa dihubungi). Memakai pemeriksaan yang sama dengan dashboard.
+async fn listener_state(engine: &ServerEngine) -> (bool, bool) {
+    let running = engine.state().await == ServerState::Running;
+    let reachable = running && super::listener_reachable(engine.addr()).await;
+    (running, reachable)
+}
+
+/// `GET /api/hosting/status`: listener, situs, hostname, konfigurasi publik, kunjungan, dan deploy terakhir.
+async fn hosting_status(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    let (running, reachable) = listener_state(&engine).await;
+    match site_rows(&engine) {
+        Ok(sites) => Json(json!({
+            "service": { "enabled": engine.services().is_enabled(ServiceId::WebsiteHosting) },
+            "listener": {
+                "running": running,
+                "reachable": reachable,
+                "addr": engine.addr().to_string(),
+            },
+            "sites": sites,
+        }))
+        .into_response(),
+        Err(e) => site_error(e),
+    }
+}
+
+/// `GET /api/hosting/health`: status layanan hosting dan jumlah situs tanpa domain.
+async fn hosting_health(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    let enabled = engine.services().is_enabled(ServiceId::WebsiteHosting);
+    let (_, reachable) = listener_state(&engine).await;
+    let rows = match site_rows(&engine) {
+        Ok(rows) => rows,
+        Err(e) => return site_error(e),
+    };
+    let total = rows.len();
+    let active = rows.iter().filter(|r| r["active"] == true).count();
+    let without_domain = rows
+        .iter()
+        .filter(|r| r["domains"].as_array().map_or(true, |d| d.is_empty()))
+        .count();
+    let status = if !enabled {
+        "stopped"
+    } else if reachable {
+        "ok"
+    } else {
+        "down"
+    };
+    Json(json!({
+        "status": status,
+        "listener": reachable,
+        "sites_total": total,
+        "sites_active": active,
+        "sites_without_domain": without_domain,
+    }))
+    .into_response()
+}
+
+/// `POST /api/hosting/public`: simpan hostname publik untuk satu situs. Tidak mempublikasikan apa pun.
+async fn hosting_public_set(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<PublicBody>,
+) -> Response {
+    if !crate::sites::valid_hostname(&body.public_host) {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "hostname publik tidak valid (huruf kecil, angka, - dan ., bukan IP atau localhost)",
+        );
+    }
+    if body.scheme != "https" && body.scheme != "http" {
+        return error_response(StatusCode::BAD_REQUEST, "scheme harus http atau https");
+    }
+    match engine.sites().set_public(&body.name, &body.public_host, &body.scheme) {
+        Ok(config) => Json(json!({ "public": config })).into_response(),
+        Err(SiteError::Exists) => {
+            error_response(StatusCode::CONFLICT, "hostname publik sudah dipakai situs lain")
+        }
+        Err(e) => site_error(e),
+    }
+}
+
+/// `POST /api/hosting/public/remove`: hapus konfigurasi hostname publik satu situs.
+async fn hosting_public_remove(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<PublicRemoveBody>,
+) -> Response {
+    match engine.sites().remove_public(&body.name) {
+        Ok(()) => Json(json!({ "name": body.name, "public": null })).into_response(),
+        Err(e) => site_error(e),
     }
 }

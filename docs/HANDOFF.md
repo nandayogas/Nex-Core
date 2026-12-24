@@ -104,3 +104,6 @@ Lihat `docs/DASHBOARD-REDESIGN.md`. Grafik monitoring selesai di kode, bagian la
 - Sisa dashboard: ikon notifikasi dengan badge (perlu sentuh MainActivity) dan penyesuaian tampilan.
 - Badge notifikasi di header (`AlertBadge`): selesai di kode, belum CI. Menghitung ERROR dan WARN dari log yang dimuat.
 - Redesign dashboard: SELESAI secara fungsi. Sisa hanya penyesuaian tampilan halus.
+- Public Web Hosting Phase 1 (`docs/PUBLIC-HOSTING.md`): backend selesai di kode, belum CI. Tabel `site_public` dan `site_deploy_events`, endpoint status, health, dan konfigurasi publik.
+- Public Web Hosting Phase 1: status di layar Android BELUM dikerjakan. Akan dikerjakan setelah CI hijau.
+- Public Web Hosting Phase 2 (Cloudflare Tunnel): belum dimulai. Menunggu spike cloudflared di Android ARM64.
