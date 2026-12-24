@@ -93,6 +93,7 @@ pub struct ServerEngine {
     connections: Arc<crate::connections::ConnectionHistory>,
     pairing: Arc<crate::pairing::PairingStore>,
     kv: Arc<KvStore>,
+    media: Arc<crate::media::MediaStore>,
     shutdown_tx: broadcast::Sender<()>,
     /// Jika true, server melayani HTTPS dengan sertifikat self-signed. Default: HTTP.
     tls: bool,
@@ -140,6 +141,7 @@ impl ServerEngine {
         engine.photos = Arc::new(crate::photos::PhotoStore::open(path)?);
         engine.hub = Arc::new(crate::hub::HubStore::open(path)?);
         engine.connections = Arc::new(crate::connections::ConnectionHistory::open(path)?);
+        engine.media = Arc::new(crate::media::MediaStore::open(path)?);
         engine.tls_dir = path.parent().unwrap_or(Path::new(".")).join("tls");
         Ok(engine)
     }
@@ -188,6 +190,7 @@ impl ServerEngine {
             hub: Arc::default(),
             connections: Arc::default(),
             pairing: Arc::default(),
+            media: Arc::default(),
             kv: Arc::new(KvStore::in_memory().expect("gagal membuat database in-memory")),
             shutdown_tx: broadcast::channel(4).0,
             tls: false,
@@ -273,6 +276,10 @@ impl ServerEngine {
     }
 
     /// Database key-value untuk developer.
+    pub fn media(&self) -> &crate::media::MediaStore {
+        &self.media
+    }
+
     pub fn kv(&self) -> &KvStore {
         &self.kv
     }

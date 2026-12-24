@@ -11,7 +11,8 @@
     <!-- Dialog sistem agar aplikasi tidak dibatasi baterai saat server berjalan. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
+    <application android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
         android:label="NEX VPS"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true">

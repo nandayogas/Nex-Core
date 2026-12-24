@@ -18,6 +18,8 @@ static DB_PATH: Mutex<Option<String>> = Mutex::new(None);
 static STORAGE_ROOT: Mutex<Option<String>> = Mutex::new(None);
 static TLS: Mutex<bool> = Mutex::new(false);
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+/// Start dan restore tidak boleh berjalan bersamaan.
+static RESTORE: Mutex<()> = Mutex::new(());
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -78,6 +80,7 @@ fn new_engine(addr: SocketAddr) -> Result<ServerEngine, String> {
 }
 
 pub fn start(bind: &str) -> Result<(), String> {
+    let _restore = lock(&RESTORE);
     let result = start_inner(bind);
     *lock(&LAST_ERROR) = result.as_ref().err().cloned();
     result
@@ -161,9 +164,14 @@ pub fn backup_export(dest: &str, password: &str) -> Result<(), String> {
 
 /// Pulihkan backup. Ditolak jika server masih berjalan, supaya data tidak diganti saat dipakai.
 pub fn backup_import(src: &str, password: &str) -> Result<(), String> {
+    let _restore = lock(&RESTORE);
     if server_busy() {
         return Err("hentikan server dulu sebelum memulihkan backup".to_string());
     }
+    // Engine lama masih memegang koneksi ke nex.db lama. Dibuang sebelum file ditukar,
+    // supaya Start berikutnya membuka database hasil restore.
+    let old = lock(&ENGINE).take();
+    drop(old);
     crate::backup::import(std::path::Path::new(src), &data_dir(), password)
         .map_err(|e| e.to_string())
 }

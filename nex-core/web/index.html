@@ -241,6 +241,15 @@ input {
     </div>
 
     <div class="card" style="margin-bottom:14px">
+      <p class="card-title">Media</p>
+      <button id="media-load">Tampilkan</button>
+      <button id="media-scan" class="secondary">Pindai ulang</button>
+      <p id="media-status" class="muted"></p>
+      <video id="media-player" controls playsinline hidden style="width:100%;max-height:60vh"></video>
+      <div id="media-list" style="max-height:320px;overflow:auto"></div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
       <p class="card-title">Backup foto</p>
       <input id="photo-album" placeholder="Album (huruf, angka, - atau _)" value="kamera" maxlength="63">
       <input id="photo-files" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.gif" multiple>
@@ -382,6 +391,9 @@ input {
   function logoutLocal() {
     token = null;
     sessionStorage.removeItem('nex_token');
+    $('media-player').removeAttribute('src');
+    $('media-player').hidden = true;
+    $('media-list').textContent = '';
     clearTimeout(retryTimer);
     clearInterval(historyTimer);
     if (ws) { ws.onclose = null; ws.close(); ws = null; }
@@ -453,6 +465,45 @@ input {
   $('logout-btn').onclick = async () => {
     await api('/api/auth/logout', { method: 'POST' });
     logoutLocal();
+  };
+
+  async function playMedia(item) {
+    const r = await api('/api/media/ticket?id=' + item.id, { method: 'POST' });
+    if (r.status === 401) { logoutLocal(); return; }
+    if (r.status !== 200) { $('media-status').textContent = (r.data && r.data.error) || 'Gagal memutar'; return; }
+    const player = $('media-player');
+    player.hidden = false;
+    player.onerror = () => { $('media-status').textContent = 'Browser ini tidak bisa memutar file tersebut.'; };
+    player.src = r.data.url_path;
+    $('media-status').textContent = item.path;
+    player.play().catch(() => {});
+  }
+
+  async function loadMedia() {
+    const r = await api('/api/media/list');
+    if (r.status === 401) { logoutLocal(); return; }
+    if (r.status !== 200) { $('media-status').textContent = (r.data && r.data.error) || 'Gagal memuat media'; return; }
+    const list = $('media-list');
+    list.textContent = '';
+    for (const item of r.data.items) {
+      const b = document.createElement('button');
+      b.className = 'secondary';
+      b.style.cssText = 'display:block;width:100%;text-align:left;margin-top:6px';
+      b.textContent = (item.kind === 'video' ? 'Video: ' : 'Audio: ') + item.path;
+      b.onclick = () => playMedia(item);
+      list.appendChild(b);
+    }
+    $('media-status').textContent = r.data.items.length + ' file media.';
+  }
+
+  $('media-load').onclick = loadMedia;
+  $('media-scan').onclick = async () => {
+    $('media-status').textContent = 'Memindai...';
+    const r = await api('/api/media/scan', { method: 'POST' });
+    if (r.status === 401) { logoutLocal(); return; }
+    if (r.status !== 200) { $('media-status').textContent = (r.data && r.data.error) || 'Pindai gagal'; return; }
+    await loadMedia();
+    if (r.data.truncated) $('media-status').textContent += ' Daftar tidak lengkap karena terlalu banyak file.';
   };
 
   $('photo-btn').onclick = async () => {

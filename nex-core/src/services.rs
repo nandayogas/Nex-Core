@@ -19,15 +19,17 @@ pub enum ServiceId {
     ApiServer,
     FileServer,
     WebsiteHosting,
+    MediaServer,
 }
 
 impl ServiceId {
-    pub const ALL: [ServiceId; 5] = [
+    pub const ALL: [ServiceId; 6] = [
         ServiceId::WebServer,
         ServiceId::Database,
         ServiceId::ApiServer,
         ServiceId::FileServer,
         ServiceId::WebsiteHosting,
+        ServiceId::MediaServer,
     ];
 
     /// Kunci stabil untuk API dan database.
@@ -38,6 +40,7 @@ impl ServiceId {
             ServiceId::ApiServer => "api_server",
             ServiceId::FileServer => "file_server",
             ServiceId::WebsiteHosting => "website_hosting",
+            ServiceId::MediaServer => "media_server",
         }
     }
 
@@ -53,6 +56,7 @@ impl ServiceId {
             ServiceId::ApiServer => "API Server",
             ServiceId::FileServer => "File Server",
             ServiceId::WebsiteHosting => "Website Hosting",
+            ServiceId::MediaServer => "Media Server",
         }
     }
 
@@ -60,7 +64,10 @@ impl ServiceId {
     pub fn toggleable(self) -> bool {
         matches!(
             self,
-            ServiceId::ApiServer | ServiceId::FileServer | ServiceId::WebsiteHosting
+            ServiceId::ApiServer
+                | ServiceId::FileServer
+                | ServiceId::WebsiteHosting
+                | ServiceId::MediaServer
         )
     }
 
@@ -72,6 +79,7 @@ impl ServiceId {
             ServiceId::ApiServer => format!("Port {port} - /api"),
             ServiceId::FileServer => format!("Port {port} - /api/files"),
             ServiceId::WebsiteHosting => format!("Port {port} - /sites"),
+            ServiceId::MediaServer => format!("Port {port} - /api/media"),
         }
     }
 }

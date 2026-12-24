@@ -41,6 +41,7 @@ fun BackupSection() {
     var password by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     val passwordOk = password.length >= MIN_PASSWORD
+    var confirmRestore by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
@@ -83,7 +84,7 @@ fun BackupSection() {
             colors = ButtonDefaults.buttonColors(containerColor = NexColors.Primary),
         ) { Text("Ekspor backup") }
         Button(
-            onClick = { importLauncher.launch(arrayOf("*/*")) },
+            onClick = { confirmRestore = true },
             enabled = passwordOk,
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = NexColors.Primary),
@@ -94,6 +95,22 @@ fun BackupSection() {
             style = MaterialTheme.typography.bodySmall,
             color = NexColors.TextSecondary,
         )
+        if (confirmRestore) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { confirmRestore = false },
+                title = { Text("Pulihkan backup?") },
+                text = { Text("Data saat ini akan diganti isi backup. Satu salinan data lama disimpan di dalam aplikasi.") },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        confirmRestore = false
+                        importLauncher.launch(arrayOf("*/*"))
+                    }) { Text("Pulihkan") }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { confirmRestore = false }) { Text("Batal") }
+                },
+            )
+        }
         status?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = NexColors.TextPrimary)
         }

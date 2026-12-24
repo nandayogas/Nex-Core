@@ -20,6 +20,7 @@ const MANIFEST: &str = "backup.json";
 const STORAGE_DIR: &str = "storage";
 const TLS_DIR: &str = "tls";
 const STAGING_DIR: &str = "restore-tmp";
+const KEEP_PREFIX: &str = "pre-restore-";
 
 #[derive(Debug, thiserror::Error)]
 pub enum BackupError {
@@ -200,27 +201,84 @@ fn extract_all(archive: &mut ZipArchive<fs::File>, staging: &Path, password: &st
 
 /// Mengganti data lama dengan hasil ekstraksi. Folder `storage` dan `tls` hanya diganti
 /// jika backup memang berisi folder itu, supaya data lain tidak terhapus diam-diam.
+/// Data lama dipindah ke `pre-restore-<waktu>`, bukan dihapus. Kalau pemasangan data baru
+/// gagal, data lama dikembalikan. Hanya satu salinan (yang terbaru) yang disimpan.
 fn swap_in(staging: &Path, data_dir: &Path) -> Result<(), BackupError> {
-    // Berkas WAL dan SHM milik database lama. Tidak boleh tercampur dengan database baru.
-    for suffix in ["-wal", "-shm"] {
-        let _ = fs::remove_file(data_dir.join(format!("{DB_FILE}{suffix}")));
-    }
-    let db_dst = data_dir.join(DB_FILE);
-    if db_dst.exists() {
-        fs::remove_file(&db_dst)?;
-    }
-    fs::rename(staging.join(DB_FILE), &db_dst)?;
+    let keep = data_dir.join(format!("{KEEP_PREFIX}{}", now_ms()));
+    fs::create_dir_all(&keep)?;
+    let wal = format!("{DB_FILE}-wal");
+    let shm = format!("{DB_FILE}-shm");
+    // Folder yang tidak ada di backup dibiarkan di tempatnya.
+    let incoming: Vec<&str> = [STORAGE_DIR, TLS_DIR]
+        .into_iter()
+        .filter(|d| staging.join(d).is_dir())
+        .collect();
+    let mut outgoing = vec![DB_FILE, wal.as_str(), shm.as_str()];
+    outgoing.extend(&incoming);
 
-    for dir in [STORAGE_DIR, TLS_DIR] {
-        let src = staging.join(dir);
-        if !src.is_dir() {
-            continue;
+    let mut moved: Vec<&str> = Vec::new();
+    let mut installed: Vec<&str> = Vec::new();
+    let result = (|| -> io::Result<()> {
+        for &name in &outgoing {
+            if data_dir.join(name).exists() {
+                fs::rename(data_dir.join(name), keep.join(name))?;
+                moved.push(name);
+            }
         }
-        let dst = data_dir.join(dir);
-        if dst.exists() {
-            fs::remove_dir_all(&dst)?;
+        for &name in [DB_FILE].iter().chain(incoming.iter()) {
+            fs::rename(staging.join(name), data_dir.join(name))?;
+            installed.push(name);
         }
-        fs::rename(&src, &dst)?;
+        Ok(())
+    })();
+
+    if let Err(e) = result {
+        for name in installed {
+            let _ = fs::rename(data_dir.join(name), staging.join(name));
+        }
+        for name in moved {
+            let _ = fs::rename(keep.join(name), data_dir.join(name));
+        }
+        // Hanya terhapus jika kosong, jadi data yang gagal dikembalikan tetap aman.
+        let _ = fs::remove_dir(&keep);
+        return Err(e.into());
+    }
+
+    if moved.is_empty() {
+        let _ = fs::remove_dir(&keep);
+        return Ok(());
+    }
+    if let Ok(entries) = fs::read_dir(data_dir) {
+        for entry in entries.flatten() {
+            let is_old = entry.file_name().to_string_lossy().starts_with(KEEP_PREFIX);
+            if is_old && entry.path() != keep {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
     }
     Ok(())
+}
+
+
+#[cfg(test)]
+mod swap_tests {
+    use super::*;
+
+    #[test]
+    fn failed_swap_puts_old_data_back() {
+        let base = std::env::temp_dir().join(format!("nex-swap-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let data = base.join("data");
+        let staging = base.join("staging");
+        fs::create_dir_all(data.join("storage")).unwrap();
+        fs::create_dir_all(&staging).unwrap();
+        fs::write(data.join(DB_FILE), b"lama").unwrap();
+        fs::write(data.join("storage/a.txt"), b"a").unwrap();
+
+        // nex.db tidak ada di staging, jadi pemasangan gagal setelah data lama dipindah.
+        assert!(swap_in(&staging, &data).is_err());
+        assert_eq!(fs::read(data.join(DB_FILE)).unwrap(), b"lama");
+        assert!(data.join("storage/a.txt").exists());
+        fs::remove_dir_all(&base).unwrap();
+    }
 }

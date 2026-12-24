@@ -95,3 +95,15 @@ Dokumen ini dibuat dari audit read-only repo. Status diperbarui setiap fase sele
 ### Fase 6 sampai 12
 
 Belum dimulai. Menunggu persetujuan per fase.
+
+### Perbaikan backup (kode ditulis, belum dikompilasi)
+
+- Engine lama dibuang sebelum restore, sehingga Start berikutnya membuka database hasil restore.
+- Data lama dipindah ke `pre-restore-<waktu>` (satu salinan terbaru), dan dikembalikan jika pemasangan gagal.
+- Dialog konfirmasi sebelum restore. `allowBackup="false"`.
+
+### Fase 6, Media Server (kode ditulis, belum dikompilasi dan belum diuji)
+
+- Tabel baru `media_items`. Route `/api/media/list`, `scan`, `ticket`, `stream` (HTTP Range).
+- Layanan "Media Server" bisa dimatikan. Tab Media di web dan layar Media di Android.
+- Belum ada: metadata judul/artis/durasi, thumbnail, transcoding, pemutar Android untuk HTTPS.

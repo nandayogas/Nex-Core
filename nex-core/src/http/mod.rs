@@ -868,6 +868,8 @@ async fn service_gate(State(engine): State<ServerEngine>, req: Request, next: Ne
     } else if path.starts_with("/api/") && !api_exempt(&path) {
         if path.starts_with("/api/files") || path.starts_with("/api/storage") {
             vec![ServiceId::ApiServer, ServiceId::FileServer]
+        } else if path.starts_with("/api/media/") {
+            vec![ServiceId::ApiServer, ServiceId::MediaServer]
         } else {
             vec![ServiceId::ApiServer]
         }
@@ -1972,6 +1974,129 @@ async fn dashboard_health(_auth: Authed, State(engine): State<ServerEngine>) -> 
     Json(body).into_response()
 }
 
+// ---------- Fase 6: media server ----------
+
+#[derive(Deserialize)]
+struct MediaListQuery {
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    q: String,
+}
+
+#[derive(Deserialize)]
+struct MediaIdQuery {
+    id: i64,
+}
+
+#[derive(Deserialize)]
+struct StreamQuery {
+    ticket: String,
+}
+
+fn media_db_error() -> Response {
+    error_response(StatusCode::INTERNAL_SERVER_ERROR, "database media gagal")
+}
+
+async fn media_list(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<MediaListQuery>,
+) -> Response {
+    match engine.media().list(&q.kind, &q.q) {
+        Ok(items) => Json(json!({ "items": items })).into_response(),
+        Err(_) => media_db_error(),
+    }
+}
+
+async fn media_scan(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    let result =
+        tokio::task::spawn_blocking(move || engine.media().scan(engine.storage().root())).await;
+    match result {
+        Ok(Ok(report)) => Json(report).into_response(),
+        _ => media_db_error(),
+    }
+}
+
+/// Tiket untuk satu file, karena `<video>` tidak bisa mengirim header Authorization.
+async fn media_ticket(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Query(q): Query<MediaIdQuery>,
+    headers: HeaderMap,
+) -> Response {
+    match engine.media().get(q.id) {
+        Ok(Some(_)) => {}
+        Ok(None) => return error_response(StatusCode::NOT_FOUND, "media tidak ditemukan"),
+        Err(_) => return media_db_error(),
+    }
+    let session = bearer_token(&headers).unwrap_or_default();
+    let ticket = engine.media().issue_ticket(q.id, &session);
+    Json(json!({ "url_path": format!("/api/media/stream?ticket={ticket}") })).into_response()
+}
+
+async fn media_stream(
+    State(engine): State<ServerEngine>,
+    Query(q): Query<StreamQuery>,
+    headers: HeaderMap,
+) -> Response {
+    use axum::http::header::{ACCEPT_RANGES, CONTENT_RANGE, RANGE, X_CONTENT_TYPE_OPTIONS};
+    use crate::media::ByteRange;
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+    // Tiket ikut mati kalau sesi pembuatnya dicabut atau habis.
+    let id = match engine.media().ticket(&q.ticket) {
+        Some((id, session)) if engine.auth().validate(&session) => id,
+        _ => return error_response(StatusCode::UNAUTHORIZED, "tiket tidak berlaku"),
+    };
+    let item = match engine.media().get(id) {
+        Ok(Some(i)) => i,
+        Ok(None) => return error_response(StatusCode::NOT_FOUND, "media tidak ditemukan"),
+        Err(_) => return media_db_error(),
+    };
+    let path = match engine.storage().file_path(&item.path) {
+        Ok(p) => p,
+        Err(e) => return storage_error(e),
+    };
+    let mut file = match tokio::fs::File::open(&path).await {
+        Ok(f) => f,
+        Err(e) => return storage_error(StorageError::Io(e.to_string())),
+    };
+    let len = match file.metadata().await {
+        Ok(m) => m.len(),
+        Err(e) => return storage_error(StorageError::Io(e.to_string())),
+    };
+    let range = crate::media::parse_range(headers.get(RANGE).and_then(|v| v.to_str().ok()), len);
+    let (status, start, count) = match range {
+        ByteRange::Full => (StatusCode::OK, 0, len),
+        ByteRange::Partial(a, b) => (StatusCode::PARTIAL_CONTENT, a, b - a + 1),
+        ByteRange::Unsatisfiable => {
+            let mut res = error_response(StatusCode::RANGE_NOT_SATISFIABLE, "range di luar file");
+            if let Ok(v) = HeaderValue::from_str(&format!("bytes */{len}")) {
+                res.headers_mut().insert(CONTENT_RANGE, v);
+            }
+            return res;
+        }
+    };
+    if let Err(e) = file.seek(std::io::SeekFrom::Start(start)).await {
+        return storage_error(StorageError::Io(e.to_string()));
+    }
+    let mut res = Response::new(Body::from_stream(ReaderStream::new(file.take(count))));
+    *res.status_mut() = status;
+    let h = res.headers_mut();
+    h.insert(CONTENT_TYPE, HeaderValue::from_static(crate::media::mime_of(&item.path)));
+    h.insert(CONTENT_LENGTH, HeaderValue::from(count));
+    h.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    h.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    if status == StatusCode::PARTIAL_CONTENT {
+        let value = format!("bytes {start}-{}/{len}", start + count - 1);
+        if let Ok(v) = HeaderValue::from_str(&value) {
+            h.insert(CONTENT_RANGE, v);
+        }
+    }
+    res
+}
+
 /// Membatasi laju endpoint login, setup, dan redeem pairing per IP.
 async fn rate_limit(req: Request, next: Next) -> Response {
     let guarded = matches!(
@@ -2020,6 +2145,10 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/hub/pair/redeem", post(hub_pair_redeem))
         .route("/api/network/history", get(network_history))
         .route("/api/logs", get(logs))
+        .route("/api/media/list", get(media_list))
+        .route("/api/media/scan", post(media_scan))
+        .route("/api/media/ticket", post(media_ticket))
+        .route("/api/media/stream", get(media_stream))
         .route("/api/files", get(files_list))
         .route("/api/storage", get(storage_usage))
         .route("/api/files/upload", post(files_upload))
