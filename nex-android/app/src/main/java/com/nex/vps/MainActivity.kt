@@ -158,6 +158,7 @@ fun ServerScreen() {
     var showSecurity by remember { mutableStateOf(false) }
     var showPhotos by remember { mutableStateOf(false) }
     var showSystem by remember { mutableStateOf(false) }
+    var showHub by remember { mutableStateOf(false) }
 
     LanDiscovery(
         active = lan && lanIp != null && uptime != null,
@@ -300,6 +301,10 @@ fun ServerScreen() {
         AppManagerScreen(base = addr, onBack = { showApps = false })
         return
     }
+    if (showHub) {
+        HubScreen(base = addr, onBack = { showHub = false })
+        return
+    }
     if (showSecurity) {
         SecurityScreen(base = addr, onBack = { showSecurity = false })
         return
@@ -325,6 +330,7 @@ fun ServerScreen() {
         DrawerEntry("Web Hosting", false) { showSites = true },
         DrawerEntry("Developer Tools", false) { showDev = true },
         DrawerEntry("Database", false) { showDb = true },
+        DrawerEntry("Device Hub", false) { showHub = true },
         DrawerEntry("Security Center", false) { showSecurity = true },
         DrawerEntry("Network Center", tab == NexTab.NETWORK) { tab = NexTab.NETWORK },
         DrawerEntry("Settings", tab == NexTab.SETTINGS) { tab = NexTab.SETTINGS },

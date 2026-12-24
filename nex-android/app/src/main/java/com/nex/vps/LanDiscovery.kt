@@ -18,26 +18,31 @@ fun LanDiscovery(active: Boolean, port: Int) {
     DisposableEffect(active, port) {
         if (!active) return@DisposableEffect onDispose { }
         val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
-        val info = NsdServiceInfo().apply {
-            serviceName = "NEX VPS"
-            serviceType = if (Net.https) "_https._tcp." else "_http._tcp."
-            setPort(port)
-        }
-        val listener = object : NsdManager.RegistrationListener {
-            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
-                Log.i("NexLan", "terdaftar: ${serviceInfo.serviceName}")
+        val scheme = if (Net.https) "https" else "http"
+        // `_http._tcp` untuk browser, `_nex._tcp` untuk Device Hub di NEX lain.
+        val registered = listOf("_$scheme._tcp.", "_nex._tcp.").mapNotNull { type ->
+            val info = NsdServiceInfo().apply {
+                serviceName = if (type == "_nex._tcp.") "NEX ${android.os.Build.MODEL}" else "NEX VPS"
+                serviceType = type
+                setPort(port)
+                setAttribute("scheme", scheme)
             }
-            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                Log.w("NexLan", "gagal daftar: $errorCode")
+            val listener = object : NsdManager.RegistrationListener {
+                override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
+                    Log.i("NexLan", "terdaftar: ${serviceInfo.serviceName}")
+                }
+                override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                    Log.w("NexLan", "gagal daftar: $errorCode")
+                }
+                override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {}
+                override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
             }
-            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {}
-            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+            listener.takeIf {
+                runCatching { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, it) }.isSuccess
+            }
         }
-        val registered = runCatching {
-            nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
-        }.isSuccess
         onDispose {
-            if (registered) runCatching { nsd.unregisterService(listener) }
+            registered.forEach { runCatching { nsd.unregisterService(it) } }
         }
     }
 }
