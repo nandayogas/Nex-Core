@@ -342,6 +342,19 @@ fun ServerScreen() {
         DrawerEntry("Settings", tab == NexTab.SETTINGS) { tab = NexTab.SETTINGS },
     )
 
+    // Pemetaan akses cepat dashboard ke layar yang sudah ada. Kunci yang tidak dikenal diabaikan.
+    fun openModule(key: String) {
+        when (key) {
+            "storage" -> showFiles = true
+            "photo" -> showPhotos = true
+            "media" -> showMedia = true
+            "network" -> tab = NexTab.NETWORK
+            "apps" -> showApps = true
+            "hosting" -> showSites = true
+            "security" -> showSecurity = true
+        }
+    }
+
     NexDrawer(drawer, menu) {
     Scaffold(
         containerColor = NexColors.Background,
@@ -389,6 +402,7 @@ fun ServerScreen() {
                         onStart = { startServer() },
                         onStop = { stopServer() },
                         onRestart = { restartServer() },
+                        onOpenModule = { openModule(it) },
                     )
                     if (message.isNotEmpty()) {
                         Text(message, color = NexColors.Danger, style = MaterialTheme.typography.bodyMedium)

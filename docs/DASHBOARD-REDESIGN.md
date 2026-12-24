@@ -1,6 +1,6 @@
 # Redesign Dashboard: Futuristic Control Room
 
-Status: SEBAGIAN. Grafik monitoring sudah diganti. Bagian lain dari PRD belum dikerjakan.
+Status: SEBAGIAN. Grafik monitoring dan akses cepat sudah dikerjakan. Bagian lain dari PRD belum.
 Dikerjakan: sesi 2026-12-24, berdasarkan keputusan default yang diajukan (lihat bagian Keputusan).
 
 ## Yang sudah dikerjakan (di kode, belum dikompilasi)
@@ -16,6 +16,11 @@ Dikerjakan: sesi 2026-12-24, berdasarkan keputusan default yang diajukan (lihat 
   - Sparkline kartu CPU memakai sampel yang sama, dengan skala 0 sampai 1.
   - Grafik lama `ActivityChart` dihapus.
   - Jaringan ditampilkan sebagai nilai terkini (`TrafficStats`, seluruh perangkat, bukan NEX saja).
+
+- `nex-android/app/src/main/java/com/nex/vps/DashboardModules.kt` (baru):
+  - `QuickAccessPanel`: grid akses cepat dengan 7 modul: Storage, Photo Backup, Media, Network, App Center, Hosting, Security.
+  - Modul yang tidak punya layar (Automation, Intelligence, Recovery) sengaja tidak ditampilkan.
+- `MainActivity.kt`: fungsi `openModule` memetakan kunci modul ke flag layar yang sudah ada (`showFiles`, `showPhotos`, `showMedia`, `showApps`, `showSites`, `showSecurity`) atau tab Network. Kunci tidak dikenal diabaikan.
 
 ## Keputusan (usulan default yang dipakai)
 
@@ -37,7 +42,7 @@ Dikerjakan: sesi 2026-12-24, berdasarkan keputusan default yang diajukan (lihat 
 - Panel ringkasan server dengan health % dan tombol Restart yang sudah ada (perlu keputusan C).
 - Kartu RAM, Storage, dan Network dengan tampilan baru (sekarang memakai `MetricTile` lama).
 - Panel Server Services dari `/api/services` dan `/api/dashboard/health`.
-- Quick access. Hanya modul yang punya layar nyata boleh ditampilkan. Automation, Intelligence, dan Recovery belum punya layar, jadi tidak ditampilkan.
+- Quick access: sudah dikerjakan, lihat bagian di atas. Automation, Intelligence, dan Recovery menunggu layarnya dibuat.
 - Recent activity dari log nyata.
 - Penyesuaian layout tablet untuk grafik baru.
 

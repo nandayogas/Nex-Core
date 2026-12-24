@@ -62,6 +62,7 @@ fun DashboardScreen(
     onStart: () -> Unit,
     onStop: () -> Unit,
     onRestart: () -> Unit,
+    onOpenModule: (String) -> Unit = {},
 ) {
     val running = serverState == "RUNNING"
     val busy = serverState == "STARTING" || serverState == "STOPPING"
@@ -242,6 +243,10 @@ fun DashboardScreen(
         }
     }
 
+    val quick: @Composable () -> Unit = {
+        QuickAccessPanel(onOpen = onOpenModule)
+    }
+
     val chart: @Composable () -> Unit = {
         LiveMonitoringChart(
             samples = samples.toList(),
@@ -282,6 +287,7 @@ fun DashboardScreen(
                     metrics()
                     chips()
                     chart()
+                    quick()
                 }
             }
         } else {
@@ -294,6 +300,7 @@ fun DashboardScreen(
                 chips()
                 chart()
                 controls()
+                quick()
                 activity()
             }
         }
