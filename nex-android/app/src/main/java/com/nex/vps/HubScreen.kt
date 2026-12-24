@@ -43,6 +43,15 @@ import org.json.JSONObject
 
 private data class HubNode(val id: Long, val name: String, val url: String)
 private data class Found(val name: String, val url: String)
+private data class Traffic(val hourMs: Long, val ip: String, val requests: Long)
+
+private fun history(base: String, token: String): List<Traffic> {
+    val array = localCall(base, token, "GET", "/api/network/history?limit=50").getJSONArray("buckets")
+    return (0 until array.length()).map {
+        val o = array.getJSONObject(it)
+        Traffic(o.getLong("hour_ms"), o.getString("ip"), o.getLong("requests"))
+    }
+}
 
 /** Panggilan ke server di HP ini (daftar node dan kode pairing). */
 private fun localCall(base: String, token: String, method: String, path: String): JSONObject {
@@ -147,6 +156,8 @@ fun HubScreen(base: String, onBack: () -> Unit) {
     var address by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var confirmFingerprint by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var traffic by remember { mutableStateOf<List<Traffic>>(emptyList()) }
+    var deviceName by remember { mutableStateOf(Net.deviceName(context)) }
     val found = discoverNex()
 
     BackHandler { onBack() }
@@ -182,8 +193,9 @@ fun HubScreen(base: String, onBack: () -> Unit) {
     }
 
     suspend fun reload(t: String) {
-        val list = withContext(Dispatchers.IO) { listNodes(base, t) }
+        val (list, recent) = withContext(Dispatchers.IO) { listNodes(base, t) to history(base, t) }
         nodes = list
+        traffic = recent
         refreshStatuses(list)
     }
 
@@ -240,6 +252,25 @@ fun HubScreen(base: String, onBack: () -> Unit) {
                 }
             }) { Text("Masuk") }
             return@Column
+        }
+
+        NexCard(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(
+                deviceName,
+                { deviceName = it.take(40) },
+                label = { Text("Nama HP ini di jaringan") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TextButton(onClick = {
+                Net.setDeviceName(context, deviceName)
+                deviceName = Net.deviceName(context)
+            }) { Text("Simpan nama") }
+            Text(
+                "Terlihat oleh NEX lain saat Akses LAN aktif.",
+                color = NexColors.TextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
 
         NexCard(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -313,6 +344,18 @@ fun HubScreen(base: String, onBack: () -> Unit) {
                         reload(current)
                     }
                 }) { Text("Hapus", color = NexColors.Danger) }
+            }
+        }
+        Text("Riwayat koneksi (7 hari)", color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
+        NexCard(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (traffic.isEmpty()) Text("Belum ada data.", color = NexColors.TextSecondary)
+            val format = java.text.SimpleDateFormat("dd/MM HH:00", java.util.Locale.US)
+            traffic.forEach {
+                Text(
+                    "${format.format(java.util.Date(it.hourMs))} · ${it.ip} · ${it.requests} request",
+                    color = NexColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
         TextButton(enabled = !busy, onClick = { run { reload(current) } }) { Text("Muat ulang") }

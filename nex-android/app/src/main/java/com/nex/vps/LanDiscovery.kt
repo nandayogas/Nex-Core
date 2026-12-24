@@ -15,14 +15,15 @@ import androidx.compose.ui.platform.LocalContext
 @Composable
 fun LanDiscovery(active: Boolean, port: Int) {
     val context = LocalContext.current
-    DisposableEffect(active, port) {
+    val name = Net.deviceName(context)
+    DisposableEffect(active, port, name) {
         if (!active) return@DisposableEffect onDispose { }
         val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
         val scheme = if (Net.https) "https" else "http"
         // `_http._tcp` untuk browser, `_nex._tcp` untuk Device Hub di NEX lain.
         val registered = listOf("_$scheme._tcp.", "_nex._tcp.").mapNotNull { type ->
             val info = NsdServiceInfo().apply {
-                serviceName = if (type == "_nex._tcp.") "NEX ${android.os.Build.MODEL}" else "NEX VPS"
+                serviceName = if (type == "_nex._tcp.") name else "NEX VPS"
                 serviceType = type
                 setPort(port)
                 setAttribute("scheme", scheme)

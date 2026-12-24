@@ -37,6 +37,16 @@ object Net {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_HTTPS, enabled).apply()
     }
 
+    /** Nama HP ini seperti yang terlihat oleh NEX lain di Wi-Fi. */
+    fun deviceName(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("device_name", null)
+            ?: "NEX ${android.os.Build.MODEL}"
+
+    fun setDeviceName(context: Context, name: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("device_name", name.trim().ifEmpty { null }).apply()
+    }
+
     fun fingerprint(): String? =
         tlsDir?.let { File(it, "fingerprint.txt") }?.takeIf { it.exists() }?.readText()?.trim()
 
