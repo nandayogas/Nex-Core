@@ -1,5 +1,7 @@
 package com.nex.vps
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -198,15 +200,18 @@ fun ServerScreen() {
     LaunchedEffect(Unit) {
         var tick = 0
         while (true) {
-            refresh()
-            lanIp = LanAddress.wifiIpv4()
-            tailscaleIp = TailscaleAddress.ipv4()
-            diag = DiagnosticsCollector.collect(context)
-            if (tick % 3 == 0) {
-                val d = DeviceDetector.collect(context)
-                device = d
-                if (d.totalRamGb > 0.0) {
-                    ramHistory = (ramHistory + (d.totalRamGb - d.availRamGb) / d.totalRamGb).takeLast(30)
+            // Panggilan engine dan sistem dijalankan di thread IO supaya layar tidak tersendat.
+            withContext(Dispatchers.IO) {
+                refresh()
+                lanIp = LanAddress.wifiIpv4()
+                tailscaleIp = TailscaleAddress.ipv4()
+                diag = DiagnosticsCollector.collect(context)
+                if (tick % 3 == 0) {
+                    val d = DeviceDetector.collect(context)
+                    device = d
+                    if (d.totalRamGb > 0.0) {
+                        ramHistory = (ramHistory + (d.totalRamGb - d.availRamGb) / d.totalRamGb).takeLast(30)
+                    }
                 }
             }
             tick++
