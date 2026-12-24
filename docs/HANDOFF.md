@@ -100,3 +100,5 @@ Lihat `docs/DASHBOARD-REDESIGN.md`. Grafik monitoring selesai di kode, bagian la
 - Panel layanan dashboard (`DashboardServices.kt`): selesai di kode, belum CI. Butuh login admin di panel, sama seperti layar lain.
 - Kartu aktivitas dashboard (level dari engine, hitungan error dan peringatan): selesai di kode, belum CI.
 - Header dan ringkasan server dashboard: BELUM. Menunggu keputusan B (nama server) dan C (rumus health).
+- Header dan ringkasan server: sudah ada di hero dan kartu kesehatan. Keputusan B dan C diselesaikan tanpa data karangan (lihat `docs/DASHBOARD-REDESIGN.md`).
+- Sisa dashboard: ikon notifikasi dengan badge (perlu sentuh MainActivity) dan penyesuaian tampilan.

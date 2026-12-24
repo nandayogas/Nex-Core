@@ -1,6 +1,6 @@
 # Redesign Dashboard: Futuristic Control Room
 
-Status: SEBAGIAN. Grafik monitoring, akses cepat, panel layanan, dan aktivitas sudah dikerjakan. Header dan ringkasan server menunggu keputusan B dan C.
+Status: FUNGSI SUDAH LENGKAP, tampilan mockup belum sepenuhnya. Grafik, akses cepat, layanan, aktivitas, header, dan ringkasan server sudah ada dengan data nyata.
 Dikerjakan: sesi 2026-12-24, berdasarkan keputusan default yang diajukan (lihat bagian Keputusan).
 
 ## Yang sudah dikerjakan (di kode, belum dikompilasi)
@@ -34,6 +34,14 @@ Dikerjakan: sesi 2026-12-24, berdasarkan keputusan default yang diajukan (lihat 
   - Menampilkan 8 baris terbaru.
   - Hitungan error dan peringatan hanya dari baris yang sedang tampil.
 
+## Keputusan yang sudah diselesaikan tanpa mengarang data
+
+- B. Nama server: TIDAK memakai `nayose.nex`, karena tidak ada konfigurasinya. Hero menampilkan alamat nyata (`Net.url(addr)`) saat server berjalan, atau "Belum berjalan". Nama server tetap bisa ditambahkan nanti sebagai setting, tapi itu perubahan backend dan butuh persetujuan.
+- C. Health %: TIDAK memakai persentase, karena rumusnya belum disetujui. Kartu kesehatan memakai status kategori yang sudah ada di `healthOf`: "Sistem sehat", "Mode hemat aktif", "Mode kritis", "Ada error", atau "Server berhenti". Semuanya diturunkan dari state engine dan mode adaptif.
+- D. Storage: sudah memakai `StatFs` di `DeviceInfo` (penyimpanan partisi aplikasi). Tidak ada perubahan.
+
+Kalau kamu mau persentase kesehatan atau nama server, keduanya perlu keputusan dan, untuk nama server, perubahan backend.
+
 ## Keputusan (usulan default yang dipakai)
 
 - A. Rentang di atas data yang terkumpul: data hanya dari sampel sejak layar dibuka, dan diberi label. Backend tidak diubah.
@@ -49,6 +57,12 @@ Dikerjakan: sesi 2026-12-24, berdasarkan keputusan default yang diajukan (lihat 
 - Mockup memakai garis melengkung. Implementasi memakai garis lurus antar sampel, supaya tidak ada interpolasi yang menyesatkan.
 
 ## Yang belum dikerjakan dari PRD dashboard
+
+Sisa pekerjaan hanya penyesuaian tampilan:
+- Ikon notifikasi dengan badge. Hitungan dari log error dan peringatan bisa dipakai, tapi NexAppBar ada di MainActivity, jadi perlu perubahan di sana.
+- Pintasan pengaturan di header. Tab Settings sudah ada di bilah bawah.
+- Penyesuaian warna dan ukuran kartu agar mendekati mockup.
+
 
 - Header: nama server, ikon notifikasi (badge), dan pintasan pengaturan.
 - Panel ringkasan server dengan health % dan tombol Restart yang sudah ada (perlu keputusan C).
