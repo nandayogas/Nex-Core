@@ -368,10 +368,15 @@ fun ServerScreen() {
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Hitungan dari log yang sudah dimuat. Format baris: "LEVEL  pesan".
+            val errorCount = logs.lines().count { it.startsWith("ERROR  ") }
+            val warnCount = logs.lines().count { it.startsWith("WARN  ") }
+            val alertBadge: @Composable () -> Unit = { AlertBadge(errorCount, warnCount) }
             NexAppBar(
                 title = "NEX VPS",
                 leading = NexIcon.HAMBURGER,
                 onLeading = { menuScope.launch { drawer.open() } },
+                trailing = if (errorCount + warnCount > 0) alertBadge else null,
             )
             if (tab == NexTab.HOME) {
                 Text(

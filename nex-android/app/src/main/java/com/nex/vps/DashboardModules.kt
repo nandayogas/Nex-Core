@@ -3,6 +3,7 @@ package com.nex.vps
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -68,5 +69,28 @@ private fun QuickTile(module: QuickModule, modifier: Modifier, onClick: () -> Un
     ) {
         Text(module.label, color = module.color, style = MaterialTheme.typography.titleSmall)
         Text(module.sub, color = NexColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/**
+ * Badge hitungan error dan peringatan dari log yang sedang dimuat. Tidak bisa diklik,
+ * karena belum ada layar notifikasi. Tanpa tombol palsu, sesuai PRD.
+ */
+@Composable
+fun AlertBadge(errors: Int, warnings: Int) {
+    val color = if (errors > 0) NexColors.Danger else NexColors.Folder
+    val text = buildString {
+        if (errors > 0) append("$errors error")
+        if (errors > 0 && warnings > 0) append(" · ")
+        if (warnings > 0) append("$warnings peringatan")
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(color.copy(alpha = 0.18f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = color, style = MaterialTheme.typography.labelMedium)
     }
 }

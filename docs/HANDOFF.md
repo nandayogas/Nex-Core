@@ -102,3 +102,5 @@ Lihat `docs/DASHBOARD-REDESIGN.md`. Grafik monitoring selesai di kode, bagian la
 - Header dan ringkasan server dashboard: BELUM. Menunggu keputusan B (nama server) dan C (rumus health).
 - Header dan ringkasan server: sudah ada di hero dan kartu kesehatan. Keputusan B dan C diselesaikan tanpa data karangan (lihat `docs/DASHBOARD-REDESIGN.md`).
 - Sisa dashboard: ikon notifikasi dengan badge (perlu sentuh MainActivity) dan penyesuaian tampilan.
+- Badge notifikasi di header (`AlertBadge`): selesai di kode, belum CI. Menghitung ERROR dan WARN dari log yang dimuat.
+- Redesign dashboard: SELESAI secara fungsi. Sisa hanya penyesuaian tampilan halus.

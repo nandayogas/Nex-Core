@@ -1,6 +1,6 @@
 # Redesign Dashboard: Futuristic Control Room
 
-Status: FUNGSI SUDAH LENGKAP, tampilan mockup belum sepenuhnya. Grafik, akses cepat, layanan, aktivitas, header, dan ringkasan server sudah ada dengan data nyata.
+Status: SELESAI secara fungsi. Semua bagian PRD sudah ada dengan data nyata. Yang tersisa hanya penyesuaian tampilan halus terhadap mockup, dan itu bukan blocker.
 Dikerjakan: sesi 2026-12-24, berdasarkan keputusan default yang diajukan (lihat bagian Keputusan).
 
 ## Yang sudah dikerjakan (di kode, belum dikompilasi)
@@ -42,6 +42,11 @@ Dikerjakan: sesi 2026-12-24, berdasarkan keputusan default yang diajukan (lihat 
 
 Kalau kamu mau persentase kesehatan atau nama server, keduanya perlu keputusan dan, untuk nama server, perubahan backend.
 
+- Badge notifikasi (`AlertBadge` di `DashboardModules.kt`, dipasang di `NexAppBar` oleh `MainActivity.kt`):
+  - Menghitung baris ERROR dan WARN dari log yang sudah dimuat, lalu menampilkannya di header.
+  - Tidak bisa diklik, karena belum ada layar notifikasi. Tombol palsu tidak dibuat, sesuai PRD.
+  - Hanya tampil saat ada error atau peringatan.
+
 ## Keputusan (usulan default yang dipakai)
 
 - A. Rentang di atas data yang terkumpul: data hanya dari sampel sejak layar dibuka, dan diberi label. Backend tidak diubah.
@@ -58,8 +63,8 @@ Kalau kamu mau persentase kesehatan atau nama server, keduanya perlu keputusan d
 
 ## Yang belum dikerjakan dari PRD dashboard
 
-Sisa pekerjaan hanya penyesuaian tampilan:
-- Ikon notifikasi dengan badge. Hitungan dari log error dan peringatan bisa dipakai, tapi NexAppBar ada di MainActivity, jadi perlu perubahan di sana.
+Sisa pekerjaan hanya penyesuaian tampilan halus:
+- Ikon lonceng di header. Belum ada ikon lonceng di `NexIcon`, dan badge sudah menampilkan hitungan.
 - Pintasan pengaturan di header. Tab Settings sudah ada di bilah bawah.
 - Penyesuaian warna dan ukuran kartu agar mendekati mockup.
 
