@@ -1,6 +1,6 @@
 # Public Web Hosting: Phase 1 (Fondasi)
 
-Status: SELESAI DI KODE, belum CI, belum diuji di perangkat. Phase 2 (Cloudflare Tunnel) belum dimulai.
+Status: SELESAI DI KODE, CI hijau. Status di layar Android sudah ditambahkan, belum diuji di perangkat. Phase 2 (Cloudflare Tunnel) belum dimulai.
 Sumber: `docs/PUBLIC-HOSTING-AUDIT.md`, yang sudah disetujui.
 
 ## Yang ditambahkan (aditif)
@@ -26,7 +26,7 @@ Perubahan perilaku yang sudah ada:
 - Tidak membuat tunnel atau memanggil Cloudflare.
 - Tidak mempublikasikan situs ke internet. `enabled` belum ada, karena belum ada yang bisa diaktifkan.
 - Tidak mengubah sertifikat HTTPS.
-- Tidak mengubah layar Android. Status di aplikasi akan ditambahkan setelah CI hijau.
+- Tidak mengubah alur layar Android yang ada. Hanya menambahkan kartu status di atas daftar situs (`HostingStatus.kt`, dipanggil dari `WebHostingScreen.kt`).
 
 ## Cara verifikasi
 

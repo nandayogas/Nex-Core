@@ -201,6 +201,7 @@ fun WebHostingScreen(base: String, onBack: () -> Unit) {
     var uploadTarget by remember { mutableStateOf<String?>(null) }
     var logTarget by remember { mutableStateOf<String?>(null) }
     var logItems by remember { mutableStateOf<List<AccessItem>>(emptyList()) }
+    var hosting by remember { mutableStateOf<HostingStatus?>(null) }
 
     BackHandler(onBack = onBack)
 
@@ -240,6 +241,7 @@ fun WebHostingScreen(base: String, onBack: () -> Unit) {
     LaunchedEffect(token, reloadKey) {
         val t = token ?: return@LaunchedEffect
         call({ SitesApi.list(base, t) }) { sites = it }
+        call({ HostingStatusApi.fetch(base, t) }) { hosting = it }
     }
 
     if (token == null) {
@@ -408,6 +410,7 @@ fun WebHostingScreen(base: String, onBack: () -> Unit) {
         }
 
         Text("Website Saya", color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
+        hosting?.let { HostingStatusCard(it) }
         if (sites.isEmpty()) {
             Text(
                 "Belum ada website. Tambahkan satu di bawah.",

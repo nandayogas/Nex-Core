@@ -108,3 +108,4 @@ Lihat `docs/DASHBOARD-REDESIGN.md`. Grafik monitoring selesai di kode, bagian la
 - Public Web Hosting Phase 1: status di layar Android BELUM dikerjakan. Akan dikerjakan setelah CI hijau.
 - Public Web Hosting Phase 2 (Cloudflare Tunnel): belum dimulai. Menunggu spike cloudflared di Android ARM64.
 - Spike cloudflared (`docs/CLOUDFLARED-SPIKE.md`): dokumen dan langkah uji sudah siap, BELUM dijalankan. Harus diuji di perangkat. Hasilnya menentukan Phase 2.
+- Public Web Hosting Phase 1: CI hijau. Kartu status hosting di layar Web Hosting Android (`HostingStatus.kt`): selesai di kode, belum diuji di perangkat.
