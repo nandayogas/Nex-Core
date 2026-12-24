@@ -85,7 +85,7 @@ async fn health_endpoint_reports_each_service_and_disabled_state() {
     assert_eq!(code, 200, "{body}");
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     let items = v["services"].as_array().unwrap();
-    assert_eq!(items.len(), 5);
+    assert_eq!(items.len(), 6);
     let status_of = |id: &str| {
         items
             .iter()
