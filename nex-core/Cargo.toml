@@ -24,3 +24,4 @@ axum-server = { version = "0.7", features = ["tls-rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12", "logging"] }
 rcgen = "0.13"
 zip = { version = "2", default-features = false, features = ["deflate", "aes-crypto"] }
+ureq = "2"

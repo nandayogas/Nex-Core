@@ -95,6 +95,7 @@ pub struct ServerEngine {
     kv: Arc<KvStore>,
     media: Arc<crate::media::MediaStore>,
     automations: Arc<crate::automation::AutomationStore>,
+    proxy: Arc<crate::proxy::ProxyStore>,
     shutdown_tx: broadcast::Sender<()>,
     /// Jika true, server melayani HTTPS dengan sertifikat self-signed. Default: HTTP.
     tls: bool,
@@ -144,6 +145,7 @@ impl ServerEngine {
         engine.connections = Arc::new(crate::connections::ConnectionHistory::open(path)?);
         engine.media = Arc::new(crate::media::MediaStore::open(path)?);
         engine.automations = Arc::new(crate::automation::AutomationStore::open(path)?);
+        engine.proxy = Arc::new(crate::proxy::ProxyStore::open(path)?);
         engine.tls_dir = path.parent().unwrap_or(Path::new(".")).join("tls");
         Ok(engine)
     }
@@ -196,6 +198,9 @@ impl ServerEngine {
             automations: Arc::new(
                 crate::automation::AutomationStore::in_memory()
                     .expect("gagal membuat otomatisasi in-memory"),
+            ),
+            proxy: Arc::new(
+                crate::proxy::ProxyStore::in_memory().expect("gagal membuat proxy in-memory"),
             ),
             kv: Arc::new(KvStore::in_memory().expect("gagal membuat database in-memory")),
             shutdown_tx: broadcast::channel(4).0,
@@ -341,6 +346,10 @@ impl ServerEngine {
 
     pub fn automations(&self) -> &crate::automation::AutomationStore {
         &self.automations
+    }
+
+    pub fn proxy(&self) -> &crate::proxy::ProxyStore {
+        &self.proxy
     }
 
     /// Folder data aplikasi (tempat `nex.db`, `storage/`, dan `tls/`). Induk dari folder penyimpanan.

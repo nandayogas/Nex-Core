@@ -66,7 +66,7 @@ Rincian per item ada di `CHECKLIST.md`.
 | 7. App Center & Service Runtime | Selesai. Lolos CI dan diuji di perangkat. Batasan dicatat di CHECKLIST. | `src/services.rs`, `src/http/mod.rs` (`apps_*`), `tests/apps.rs`. Rencana: `docs/PHASE-7-PLAN.md`. |
 | 8. Home Automation | Backend selesai, belum lolos CI. Layar Android dan web belum. | `src/automation.rs`, `src/scheduler.rs`, `src/http/mod.rs` (`automations_*`), `tests/automation.rs`. |
 | 9. Security Center | Sebagian | Security Center Android, audit log, HTTPS, otorisasi perangkat belum. |
-| 10. Advanced Hosting | Sebagian | Reverse proxy, Git deploy, banyak domain belum. |
+| 10. Advanced Hosting | Backend selesai, belum diuji | Banyak domain, reverse proxy, deploy ZIP GitHub. UI Android dan uji perangkat belum. |
 | 11. Local AI Intelligence | Belum | |
 | 12. Production Release | Sebagian | Tes regresi, dokumentasi instalasi, panduan backup belum. |
 

@@ -138,3 +138,14 @@ Belum dimulai. Menunggu persetujuan per fase.
 - Layanan "Media Server" bisa dimatikan. Tab Media di web dan layar Media di Android.
 - Belum ada: durasi, thumbnail otomatis, pengambilan metadata dari internet, transcoding, pemutar Android (pemutaran hanya lewat browser), dan DLNA.
 - Verifikasi: tes unit `parse_title`, `srt_to_vtt`, `poster_mime`, dan migrasi database lama. Tes integrasi `tests/media.rs`. Kompilasi dan tes belum dijalankan di sandbox, karena akses crates.io ditolak. Harus lolos di CI sebelum fase ini dianggap selesai.
+
+### Fase 10, Advanced Hosting (backend, belum dikompilasi di sandbox)
+
+- Tabel baru (aditif): `site_domain` (banyak hostname per situs), `site_meta` (penanda migrasi), dan `proxy_routes` (rute reverse proxy). Tabel `site_host` lama tidak diubah dan disalin sekali ke `site_domain`.
+- Endpoint lama `/api/sites/host` tetap berjalan, tetapi menggantikan semua hostname situs. Endpoint baru ada di `/api/sites/domains*`.
+- Reverse proxy hanya meneruskan ke `127.0.0.1` pada port 1024 ke atas, bukan port server NEX sendiri. Request dan respons di-buffer penuh. WebSocket dan streaming belum didukung.
+- Deploy dari GitHub: `POST /api/sites/deploy`, manual, lewat ZIP `codeload.github.com`. Menambah dependensi `ureq` (HTTPS). Cargo.lock ikut berubah saat build pertama.
+- File situs yang sudah ada tidak dihapus saat deploy. File dengan nama sama ditimpa.
+- Fase 9 dilewati atas permintaan pemilik proyek.
+- Layar Android untuk domain, proxy, dan deploy belum dibuat. Uji di CI dan perangkat belum dilakukan.
+- Rincian keputusan ada di `docs/PHASE-10-PLAN.md`.

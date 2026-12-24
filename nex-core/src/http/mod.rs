@@ -60,6 +60,8 @@ async fn health() -> Json<Health> {
     })
 }
 
+mod hosting;
+
 fn error_response(status: StatusCode, msg: &str) -> Response {
     (status, Json(json!({ "error": msg }))).into_response()
 }
@@ -811,6 +813,10 @@ async fn host_router(State(engine): State<ServerEngine>, req: Request, next: Nex
     if host.is_empty() || path.starts_with("/api/") || path.starts_with("/sites/") || path.starts_with("/s/") {
         return next.run(req).await;
     }
+    // Rute reverse proxy dicek lebih dulu. Prefix terpanjang yang cocok menang.
+    if let Some(route) = hosting::matching_route(&engine, &host, &path) {
+        return hosting::proxy_request(engine, route, req).await;
+    }
     let Ok(Some(site)) = engine.sites().site_for_host(&host) else {
         return next.run(req).await;
     };
@@ -1231,6 +1237,14 @@ async fn api_docs(_auth: Authed) -> Json<serde_json::Value> {
             item("POST", "/api/files/rename?from=&to=", "sesi", "ganti nama"),
             item("POST", "/api/files/copy?from=&to=", "sesi", "salin file"),
             item("GET", "/api/sites", "baca", "daftar situs"),
+            item("GET", "/api/sites/domains?name=", "baca", "daftar domain situs"),
+            item("POST", "/api/sites/domains/add", "sesi", "body {\"name\",\"hostname\"}"),
+            item("POST", "/api/sites/domains/remove", "sesi", "body {\"name\",\"hostname\"}"),
+            item("POST", "/api/sites/deploy", "sesi", "body {\"name\",\"repo\",\"branch\"}, deploy manual dari GitHub"),
+            item("GET", "/api/proxy", "baca", "daftar rute reverse proxy"),
+            item("POST", "/api/proxy/create", "sesi", "body {\"hostname\",\"path_prefix\",\"port\"}"),
+            item("POST", "/api/proxy/toggle", "sesi", "body {\"id\",\"enabled\"}"),
+            item("POST", "/api/proxy/delete", "sesi", "body {\"id\"}"),
             item("GET", "/api/services", "baca", "daftar layanan"),
             item("GET", "/api/db", "baca", "daftar koleksi"),
             item("GET", "/api/db/items?collection=", "baca", "isi koleksi"),
@@ -2718,6 +2732,7 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/devices/approve", post(devices_approve))
         .route("/api/devices/revoke", post(devices_revoke))
         .route("/api/devices/policy", post(devices_policy))
+        .merge(hosting::routes())
         .layer(middleware::from_fn_with_state(engine.clone(), host_router))
         .layer(middleware::from_fn_with_state(engine.clone(), service_gate))
         .layer(middleware::from_fn_with_state(engine.clone(), record_requests))

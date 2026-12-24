@@ -124,9 +124,9 @@ Catatan: sampai saat ini belum ada fase yang memenuhi seluruh Definition of Done
 - [x] Hostname per situs (backend dan UI)
 - [x] Log akses situs
 - [x] Port server
-- [ ] Banyak domain
-- [ ] Reverse proxy
-- [ ] Deploy dari Git
+- [~] Banyak domain (backend selesai, UI Android belum)
+- [~] Reverse proxy (backend selesai, UI Android belum; hanya tujuan 127.0.0.1)
+- [~] Deploy dari Git (manual, ZIP GitHub publik; backend selesai, UI Android belum)
 
 ## Fase 11: Local AI Intelligence [ ]
 - [ ] Analisis kesehatan server

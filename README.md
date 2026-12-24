@@ -45,7 +45,7 @@ Penomoran mengikuti PRD. Rincian per item ada di `CHECKLIST.md`.
 | 7. App Center & Service Runtime | Selesai | `/api/apps` dengan status dari pemeriksaan nyata. Install, uninstall, start, stop, restart. Layar Android belum diubah. |
 | 8. Home Automation | Backend selesai, belum lolos CI | Penjadwal, backup terjadwal, webhook. Layar Android belum. |
 | 9. Security Center | Sebagian | Login lockout, sesi, rate limit, API token. Security Center Android, audit log, HTTPS belum. |
-| 10. Advanced Hosting | Sebagian | Situs statis, hostname per situs, log akses. Reverse proxy dan Git deploy belum. |
+| 10. Advanced Hosting | Backend selesai, belum diuji | Situs statis, banyak domain, reverse proxy ke localhost, deploy manual dari GitHub (ZIP). UI Android belum. |
 | 11. Local AI Intelligence | Belum | |
 | 12. Production Release | Sebagian | Build dan signing di CI. Tes regresi, dokumentasi instalasi, dan panduan backup belum. |
 

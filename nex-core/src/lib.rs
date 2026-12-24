@@ -23,3 +23,5 @@ pub mod pairing;
 pub mod ratelimit;
 pub mod automation;
 pub mod scheduler;
+pub mod proxy;
+pub mod deploy;

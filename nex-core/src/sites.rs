@@ -63,6 +63,42 @@ const HOST_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS site_host (
      site TEXT NOT NULL UNIQUE
  );";
 
+/// Banyak hostname per situs (Phase 10). Tabel `site_host` lama tidak diubah dan
+/// hanya disalin sekali ke sini.
+const DOMAIN_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS site_domain (
+     hostname TEXT PRIMARY KEY,
+     site TEXT NOT NULL
+ );
+ CREATE INDEX IF NOT EXISTS site_domain_site ON site_domain (site);
+ CREATE TABLE IF NOT EXISTS site_meta (
+     key TEXT PRIMARY KEY,
+     value TEXT NOT NULL
+ );";
+
+/// Salinan sekali dari `site_host`. Penanda `domain_migrated` mencegah hostname yang sudah
+/// dilepas kembali muncul saat database dibuka ulang.
+const DOMAIN_MIGRATION: &str = "INSERT OR IGNORE INTO site_domain (hostname, site)
+     SELECT hostname, site FROM site_host;
+ INSERT OR REPLACE INTO site_meta (key, value) VALUES ('domain_migrated', '1');";
+
+fn site_exists(conn: &Connection, name: &str) -> Result<bool, SiteError> {
+    let found: Option<i64> = conn
+        .query_row("SELECT 1 FROM sites WHERE name = ?1", params![name], |r| r.get(0))
+        .optional()
+        .map_err(internal)?;
+    Ok(found.is_some())
+}
+
+fn domain_owner(conn: &Connection, host: &str) -> Result<Option<String>, SiteError> {
+    conn.query_row(
+        "SELECT site FROM site_domain WHERE hostname = ?1",
+        params![host],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(internal)
+}
+
 /// Hostname huruf kecil, angka, `-`, dan `.`. IP dan `localhost` ditolak agar
 /// dashboard tidak bisa tertutup oleh situs.
 pub fn valid_hostname(host: &str) -> bool {
@@ -97,6 +133,17 @@ impl SiteStore {
     fn from_connection(conn: Connection) -> rusqlite::Result<Self> {
         conn.execute_batch(HOST_SCHEMA)?;
         conn.busy_timeout(Duration::from_secs(5))?;
+        conn.execute_batch(DOMAIN_SCHEMA)?;
+        let migrated: Option<String> = conn
+            .query_row(
+                "SELECT value FROM site_meta WHERE key = 'domain_migrated'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if migrated.is_none() {
+            conn.execute_batch(DOMAIN_MIGRATION)?;
+        }
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS sites (
                  name TEXT PRIMARY KEY,
@@ -147,34 +194,28 @@ impl SiteStore {
         }
     }
 
-    /// Mengatur hostname sebuah situs. String kosong menghapus hostname.
+    /// Mengatur hostname utama situs dan menggantikan semua hostname lamanya.
+    /// String kosong menghapus semua hostname. Dipakai endpoint lama `/api/sites/host`.
     pub fn set_host(&self, name: &str, host: &str) -> Result<(), SiteError> {
         let host = host.trim().to_ascii_lowercase();
         if !host.is_empty() && !valid_hostname(&host) {
             return Err(SiteError::InvalidName);
         }
         let conn = self.conn();
-        let found: Option<i64> = conn
-            .query_row("SELECT 1 FROM sites WHERE name = ?1", params![name], |r| r.get(0))
-            .optional()
-            .map_err(internal)?;
-        if found.is_none() {
+        if !site_exists(&conn, name)? {
             return Err(SiteError::NotFound);
         }
         if !host.is_empty() {
-            let owner: Option<String> = conn
-                .query_row("SELECT site FROM site_host WHERE hostname = ?1", params![host], |r| r.get(0))
-                .optional()
-                .map_err(internal)?;
+            let owner = domain_owner(&conn, &host)?;
             if owner.is_some_and(|o| o != name) {
                 return Err(SiteError::Exists);
             }
         }
-        conn.execute("DELETE FROM site_host WHERE site = ?1", params![name])
+        conn.execute("DELETE FROM site_domain WHERE site = ?1", params![name])
             .map_err(internal)?;
         if !host.is_empty() {
             conn.execute(
-                "INSERT INTO site_host (hostname, site) VALUES (?1, ?2)",
+                "INSERT INTO site_domain (hostname, site) VALUES (?1, ?2)",
                 params![host, name],
             )
             .map_err(internal)?;
@@ -182,12 +223,67 @@ impl SiteStore {
         Ok(())
     }
 
+    /// Hostname yang terpasang pada situs, diurutkan. Situs yang tidak ada menghasilkan daftar kosong.
+    pub fn domains(&self, name: &str) -> Result<Vec<String>, SiteError> {
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare("SELECT hostname FROM site_domain WHERE site = ?1 ORDER BY hostname")
+            .map_err(internal)?;
+        let rows = stmt
+            .query_map(params![name], |r| r.get::<_, String>(0))
+            .map_err(internal)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(internal)
+    }
+
+    /// Menambahkan satu hostname ke situs. Hostname yang sudah milik situs ini tidak dianggap error.
+    pub fn add_domain(&self, name: &str, host: &str) -> Result<(), SiteError> {
+        let host = host.trim().to_ascii_lowercase();
+        if !valid_hostname(&host) {
+            return Err(SiteError::InvalidName);
+        }
+        let conn = self.conn();
+        if !site_exists(&conn, name)? {
+            return Err(SiteError::NotFound);
+        }
+        match domain_owner(&conn, &host)? {
+            Some(owner) if owner != name => Err(SiteError::Exists),
+            Some(_) => Ok(()),
+            None => {
+                conn.execute(
+                    "INSERT INTO site_domain (hostname, site) VALUES (?1, ?2)",
+                    params![host, name],
+                )
+                .map_err(internal)?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Melepas satu hostname dari situs. Hostname milik situs lain tidak tersentuh.
+    pub fn remove_domain(&self, name: &str, host: &str) -> Result<(), SiteError> {
+        let host = host.trim().to_ascii_lowercase();
+        let changed = self
+            .conn()
+            .execute(
+                "DELETE FROM site_domain WHERE site = ?1 AND hostname = ?2",
+                params![name, host],
+            )
+            .map_err(internal)?;
+        if changed == 0 {
+            Err(SiteError::NotFound)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// `true` jika situs terdaftar di registry.
+    pub fn exists(&self, name: &str) -> Result<bool, SiteError> {
+        site_exists(&self.conn(), name)
+    }
+
     /// Nama situs pemilik hostname, jika ada.
     pub fn site_for_host(&self, host: &str) -> Result<Option<String>, SiteError> {
-        self.conn()
-            .query_row("SELECT site FROM site_host WHERE hostname = ?1", params![host], |r| r.get(0))
-            .optional()
-            .map_err(internal)
+        domain_owner(&self.conn(), host)
     }
 
     /// Menghapus situs dari registry saja. Folder dan file situs tetap ada.
@@ -197,7 +293,7 @@ impl SiteStore {
             .execute("DELETE FROM sites WHERE name = ?1", params![name])
             .map_err(internal)?;
         self.conn()
-            .execute("DELETE FROM site_host WHERE site = ?1", params![name])
+            .execute("DELETE FROM site_domain WHERE site = ?1", params![name])
             .map_err(internal)?;
         if changed == 0 {
             Err(SiteError::NotFound)
