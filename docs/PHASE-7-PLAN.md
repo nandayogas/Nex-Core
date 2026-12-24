@@ -55,7 +55,7 @@ Usulan yang saya ajukan (perlu persetujuan):
 ### dokumen
 
 - `README.md`, `docs/UPGRADE-IMPACT.md`, `docs/HANDOFF.md`, `CHECKLIST.md` diperbarui setelah CI hijau.
-- Catatan: penomoran fase di `README.md` dan `CHECKLIST.md` memakai nomor lama dan berbeda dari PRD. Sebaiknya disejajarkan dengan PRD sebelum Fase 7 dimulai.
+- Penomoran fase di `README.md`, `CHECKLIST.md`, dan `HANDOFF.md` sudah disejajarkan dengan PRD.
 
 ## Yang tidak masuk Fase 7
 

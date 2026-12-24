@@ -2,6 +2,8 @@
 
 Dokumen ini dibuat dari audit read-only repo. Status diperbarui setiap fase selesai.
 
+> **Catatan penomoran:** nomor fase di dokumen ini mengikuti PRD (`docs/PRD.md`). Beberapa judul bagian lama memakai penomoran sebelum PRD, dan pemetaannya ada di `CHECKLIST.md`. Ini upgrade dari NEX CORE yang sudah ada, bukan aplikasi baru.
+
 ## Kondisi awal (audit)
 
 - Rust core: 11 modul di `nex-core/src`, sekitar 4.600 baris, 23 file tes.

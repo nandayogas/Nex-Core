@@ -1,78 +1,151 @@
-# NEX VPS — Checklist Fase (acuan: PRD)
+# NEX HOME SERVER: Checklist Fase (acuan: `docs/PRD.md`)
 
-`[x]` = ada di kode (audit zip GitHub terakhir, atau sudah kamu konfirmasi).
-`[ ]` = belum ada, atau zip sudah dikirim tapi build-nya belum dikonfirmasi.
+Penomoran fase mengikuti PRD. Penomoran lama di dokumen sebelumnya tidak dipakai lagi. Pemetaannya ada di bagian akhir.
 
-## Fase 1 — Fondasi
-- [x] Proyek Android
-- [x] Proyek Rust
-- [x] Konfigurasi NDK
-- [x] JNI bridge
-- [x] Deteksi perangkat
-- [x] UI dasar
+Legenda:
 
-## Fase 2 — Core server
-- [x] Tokio runtime
-- [x] Server HTTP Axum
-- [x] WebSocket
-- [x] Lifecycle (start, stop, restart, status)
-- [x] Health endpoint
-- [x] Log server
+- `[x]` selesai menurut Definition of Done PRD: backend, UI, database, tes, dan sudah diuji di perangkat.
+- `[~]` sebagian: kode ada, tetapi belum lengkap, belum diuji CI, atau belum diuji di perangkat.
+- `[ ]` belum ada.
 
-## Fase 3 — Dashboard web
-- [x] Dashboard web statis (masih sederhana)
-- [x] Login admin
-- [x] Status server
-- [x] API dashboard
-- [x] Akses lewat LAN
+Catatan: sampai saat ini belum ada fase yang memenuhi seluruh Definition of Done. Karena itu semua fase masih `[~]` atau `[ ]`.
 
-## Fase 4 — Private cloud
-- [x] Storage engine
-- [x] File manager
-- [x] Upload dan download
-- [x] Operasi folder (buat, rename, hapus, salin)
-- [x] Validasi path
-- [ ] Preview dan filter jenis file (menunggu konfirmasi build)
-- [ ] Sharing file
+## Fase 1: Existing Core Audit & Stabilization [~]
+- [x] Audit repo dan dokumen `docs/UPGRADE-IMPACT.md`
+- [x] Hapus folder `src/` di root yang tidak dipakai build
+- [x] `.gitignore` mengabaikan keystore dan file base64
+- [x] Versi Android dan Cargo disamakan di 0.11.1
+- [x] Rate limit per IP untuk login, setup, dan redeem pairing
+- [x] Signing APK rilis dan CI hijau (dikonfirmasi pemilik)
+- [ ] Verifikasi semua fitur lama di perangkat
 
-## Fase 5 — Web hosting
-- [x] Hosting situs statis
-- [x] Kelola situs (buat, aktif, nonaktif, hapus)
-- [x] Port server
-- [x] Hostname per situs (backend dan UI)
-- [x] Log akses
+## Fase 2: Dashboard & Adaptive Core [~]
+- [x] Pembacaan baterai dan suhu (sysfs, dan dari Android lewat JNI)
+- [x] Riwayat metrik di engine dan `GET /api/dashboard/metrics`
+- [x] Health per layanan `GET /api/dashboard/health`
+- [x] Mode adaptif (normal, saving, critical) di engine
+- [x] Kartu dan grafik CPU di dashboard web
+- [~] Dashboard Android: RAM dan riwayat masih dari sampel aplikasi
+- [ ] CPU persen dan uptime di Android
+- [ ] Koneksi aktif di dashboard Android (belum ada sumber data)
+- [ ] Uji di banyak perangkat
 
-## Fase 6 — Developer platform
-- [x] Dokumentasi dan log request API
-- [x] API token
-- [x] Database (backend) dan tesnya
-- [x] WebSocket echo dan uji endpoint
-- [ ] Layar database di Android (menunggu konfirmasi build)
-- [ ] Endpoint API kustom
+## Fase 3: Advanced NAS & Storage [~]
+- [x] Pencarian nama file (`GET /api/storage/search`)
+- [x] Analitik ukuran per folder (`GET /api/storage/analytics`)
+- [x] Pindah file dan folder (`POST /api/storage/move`)
+- [x] Link sharing tersimpan di SQLite, token hanya disimpan dalam bentuk hash, dan link hanya baca
+- [~] Layar Android untuk pindah, analitik, dan pencarian (kode ada, belum diuji di perangkat)
+- [~] Upload dari penyimpanan lain lewat pemilih berkas
+- [ ] Folder SAF yang permanen
+- [ ] Preview dan filter jenis file
+- [ ] Izin per file
+- [ ] Sharing di layar Android
 
-## Fase 7 — Jaringan dan keamanan
-- [x] Daftar koneksi aktif
-- [x] Kelola sesi (lihat dan cabut)
-- [ ] LAN discovery
-- [x] Remote access aman lewat Tailscale (menunggu konfirmasi build)
-- [ ] Otorisasi perangkat
+## Fase 4: Photo Backup & Recovery [~]
+- [x] Unggah foto dengan cek tipe gambar
+- [x] Deteksi duplikat berdasarkan SHA-256
+- [x] Versi lama saat nama sama tapi isi berbeda (maksimal 3 versi)
+- [x] Daftar, unduhan, dan pemulihan versi (`/api/photo/*`)
+- [x] Backup terenkripsi (ekspor dan impor dengan password) di Settings
+- [~] Layar foto dan album di Android (kode ada, belum diuji di perangkat)
+- [ ] Dedup dua tahap (ukuran dan waktu dulu, hash bila cocok)
+- [ ] Backup foto otomatis (WorkManager) dan MediaStore
+- [ ] Backup terjadwal dan riwayat backup
+
+## Fase 5: Network & Device Hub [~]
+- [x] Daftar NEX lain (`/api/hub/nodes`), token tidak disimpan di server
+- [x] Pairing dengan kode 6 digit berlaku 2 menit, lalu token baca saja
+- [x] Riwayat request per jam, 7 hari (`/api/network/history`)
+- [x] Akses Tailscale (`TailscaleAddress.kt`)
+- [~] Network Center di Android: IP Wi-Fi, traffic hari ini, akses LAN, port server
+- [ ] Layar Device Hub dan klien hub di Android
+- [ ] Penemuan NEX di LAN (`_nex._tcp`). Saat ini `LanDiscovery.kt` hanya mengumumkan `_http._tcp`
+- [ ] Hostname di LAN
+- [ ] Manajemen jarak jauh antar perangkat
+- [ ] Traffic jaringan dari backend (saat ini dari TrafficStats)
+
+## Fase 6: Media Server [~]
+- [x] Pemindaian folder `media/`, judul dan tahun dari nama file
+- [x] Poster dan subtitle dari file pendamping (SRT diubah ke WebVTT)
+- [x] Streaming dengan HTTP Range, tiket khusus sesi login
+- [~] Kode direvisi, belum lolos CI
+- [~] Tab Media di web dan layar Media di Android (layar Android belum diverifikasi)
+- [ ] Durasi dan thumbnail
+- [ ] Pengambilan metadata dari internet
+- [ ] Transcoding
+- [ ] Pemutar di Android (pemutaran saat ini hanya lewat browser)
+- [ ] DLNA dan Chromecast (di luar lingkup PRD saat ini)
+
+## Fase 7: App Center & Service Runtime [ ]
+- [~] Enam layanan bawaan dengan flag aktif di database (`services`)
+- [~] Layar App Manager di Android untuk menyalakan dan mematikan layanan
+- [ ] Lifecycle nyata: install, configure, start, stop, restart, update, uninstall
+- [ ] Status dari probe nyata, bukan dari flag. Saat ini `running` = server aktif dan layanan diaktifkan.
+- [ ] Rencana file: `docs/PHASE-7-PLAN.md` (menunggu persetujuan)
+
+## Fase 8: Home Automation [ ]
+- [ ] Scheduler
+- [ ] Trigger dan webhook
+- [ ] Backup otomatis terjadwal (di sini atau di Fase 4, perlu diputuskan)
+
+## Fase 9: Security Center [~]
+- [x] Password admin disimpan sebagai hash argon2
+- [x] Lockout login: 5 kali salah dari satu IP, kunci 60 detik
+- [x] Sesi 12 jam, bisa dicabut, dan daftar sesi (lihat dan cabut)
+- [x] Setup admin hanya dari perangkat server
+- [x] Rate limit per IP (HTTP 429)
+- [x] API token baca saja, bisa dicabut, maksimal 365 hari
+- [x] Daftar klien dan IP yang aktif
+- [ ] Security Center di Android (layarnya belum dibuat)
+- [ ] Audit log
 - [ ] HTTPS
-- [ ] Security Center di Android
+- [ ] Otorisasi perangkat
+- [ ] Izin per fitur
 
-## Fase 8 — Optimasi adaptif
-- [ ] Optimasi RAM dan CPU
-- [x] Pemantauan suhu dan mode hemat baterai (menunggu konfirmasi build)
-- [x] Keandalan layanan latar belakang: pembaruan melambat di latar belakang dan kartu optimasi baterai (menunggu konfirmasi build)
-- [ ] Optimasi RAM dan CPU: pembaruan adaptif sudah ada, profil nyata di perangkat belum
-- [ ] Tes di banyak perangkat
+## Fase 10: Advanced Hosting [~]
+- [x] Hosting situs statis di `/sites/`
+- [x] Aktifkan, nonaktifkan, dan hapus situs
+- [x] Hostname per situs (backend dan UI)
+- [x] Log akses situs
+- [x] Port server
+- [ ] Banyak domain
+- [ ] Reverse proxy
+- [ ] Deploy dari Git
 
-## Fase 9 — Rilis (belum diaudit)
+## Fase 11: Local AI Intelligence [ ]
+- [ ] Analisis kesehatan server
+- [ ] Analisis log dan error
+- [ ] Rekomendasi
+
+## Fase 12: Production Release [~]
+- [x] Build debug dan release di GitHub Actions
+- [x] APK rilis dengan signing dari secret repo
 - [ ] Tes regresi, keamanan, dan performa
 - [ ] Dokumentasi dan panduan instalasi
-- [ ] APK rilis
 - [ ] Panduan backup dan pemulihan
 
-## Tambahan di luar daftar fase
-- [ ] Dashboard: uptime (menunggu konfirmasi build)
-- [ ] Dashboard: koneksi aktif (menunggu konfirmasi build)
-- [ ] Menu hamburger (menunggu konfirmasi build)
+## Di luar daftar fase PRD (tetap dipertahankan, jangan dihapus)
+
+Ini fitur yang sudah ada sebelum PRD. Tidak ada fase PRD yang khusus untuk ini, jadi statusnya dicatat apa adanya.
+
+- [x] Dokumentasi API (`/api/docs`) dan log 200 request terakhir (`/api/requests`)
+- [x] Database key-value (`/api/db`)
+- [x] WebSocket dan echo (`/api/ws`, `/api/ws/echo`)
+- [~] Endpoint kustom (`/api/custom/:name`): route ada, belum diuji dan belum ada layar Android
+- [~] Developer Tools di Android: tab untuk menguji endpoint
+- [ ] Dashboard Android: menu hamburger
+
+## Pemetaan penomoran lama ke PRD
+
+Penomoran lama dipakai di dokumen sebelum PRD ini diterapkan. Ini pemetaannya:
+
+| Penomoran lama | Dipetakan ke fase PRD |
+|---|---|
+| Fondasi, server, dashboard web, log | Fase 1 dan Fase 2 |
+| Private cloud (file manager) | Fase 3 |
+| Web hosting | Fase 10 |
+| Developer platform | Di luar daftar PRD (lihat bagian di atas) |
+| Jaringan dan keamanan (sesi, IP, Tailscale) | Fase 5 (jaringan) dan Fase 9 (keamanan) |
+| Optimasi adaptif (suhu, baterai, RAM) | Fase 2 |
+| Rilis (APK, tes, dokumentasi) | Fase 12 |

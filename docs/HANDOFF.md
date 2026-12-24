@@ -1,61 +1,94 @@
 # HANDOFF: NEX HOME SERVER
 
 Dokumen ini untuk siapa pun (manusia atau AI) yang melanjutkan pekerjaan.
-Baca bagian ini dulu, lalu `docs/UPGRADE-IMPACT.md` untuk log per fase.
+Baca `docs/PRD.md` dulu, lalu bagian ini, lalu `CHECKLIST.md` untuk status per fase.
+
+## Inti pekerjaan
+
+Ini upgrade dari NEX CORE yang sudah ada, bukan aplikasi baru. Fitur, kode, database, dan API lama harus tetap ada dan tetap jalan. Fitur baru ditambahkan per fase, dan modul lama diperkuat atau didesain ulang sesuai UI standar. Tidak ada yang dibangun ulang dari nol.
 
 ## Aturan kerja (dari PRD, wajib diikuti)
 
-1. Fase dikerjakan berurutan. Jangan mulai fase berikutnya sebelum fase sebelumnya disetujui pemilik.
-2. Setiap fase: build, tes, laporan file yang berubah, lalu tunggu persetujuan.
-3. Tidak ada data dihapus, tidak ada reset database, tidak ada route lama yang diubah.
-4. Tidak ada status palsu: service hanya "ok" kalau benar-benar diperiksa, dan fitur hanya dianggap selesai setelah tes lolos dan teruji di perangkat.
-5. Migrasi database hanya aditif (`CREATE TABLE IF NOT EXISTS`).
+Core rules, dari PRD bagian 2:
+
+1. Jangan membangun ulang dari nol. Jangan mengganti tech stack tanpa persetujuan.
+2. Jangan menghapus fitur atau data pengguna. Jangan mereset database.
+3. Migrasi database hanya aditif (`CREATE TABLE IF NOT EXISTS`, atau `ALTER TABLE ADD COLUMN` jika kolom belum ada).
+4. Tidak ada data palsu atau fungsi tiruan. Semua tombol harus menjalankan operasi nyata.
+5. Setiap fitur harus diuji.
+6. Tidak ada deployment otomatis.
+7. Satu fase dalam satu waktu. Tunggu persetujuan pemilik sebelum lanjut ke fase berikutnya.
+
+Mandatory workflow, dari PRD bagian 8:
+
+1. Periksa source yang ada.
+2. Buat inventaris arsitektur dan fitur.
+3. Catat fitur yang belum ada atau rusak.
+4. Buat rencana file per file (`docs/PHASE-N-PLAN.md`).
+5. Tunggu persetujuan.
+6. Kerjakan fase yang disetujui.
+7. Jalankan tes dan regression check.
+8. Laporkan file yang berubah, fitur, dan hasil tes.
+9. Tunggu persetujuan sebelum lanjut.
+
+Definition of Done, dari PRD bagian 9. Fase dianggap selesai hanya jika semuanya terpenuhi:
+
+- Backend berjalan.
+- UI berjalan.
+- Integrasi database berjalan.
+- Fitur lama tetap utuh.
+- Penanganan error berjalan.
+- Tes lolos.
+- Batasan didokumentasikan.
+
+Aturan tambahan dari pengalaman sebelumnya:
+
+- Status tidak boleh palsu. Service hanya "ok" kalau benar-benar diperiksa. Fitur hanya dianggap selesai setelah tes lolos dan teruji di perangkat.
+- Saat menyalin file ke repo, salin hanya file yang berubah. Jangan timpa seluruh repo dari zip.
 
 ## Lingkungan
 
-- Kode Rust tidak bisa dikompilasi di sandbox AI (tidak ada `cargo`). Verifikasi kompilasi dan tes dilakukan CI (`.github/workflows/build.yml`) dan di Termux (`CARGO_BUILD_JOBS=1 cargo test`).
+- Kode Rust tidak bisa dikompilasi di sandbox AI, karena akses ke crates.io ditolak. Verifikasi kompilasi dan tes dilakukan CI (`.github/workflows/build.yml`) dan di Termux (`CARGO_BUILD_JOBS=1 cargo test`).
 - Pemilik hanya punya Termux di HP. Build APK lewat GitHub Actions.
 
-## Status (per akhir pengerjaan ini)
+## Status per fase (ringkas)
 
-| Item | Status | Lokasi |
+Rincian per item ada di `CHECKLIST.md`.
+
+| Fase PRD | Status | Catatan |
 |---|---|---|
-| Fase 1: sinkron versi Android 0.11.1 | Selesai (di kode) | `nex-android/app/build.gradle.kts` |
-| Fase 1: rate limit per IP (60 per menit) untuk login, setup, redeem pairing | Selesai (di kode, belum CI) | `src/ratelimit.rs`, `src/http/mod.rs` (`rate_limit`) |
-| Fase 1: verifikasi fitur lama di perangkat | Belum | - |
-| Fase 2: `GET /api/dashboard/health` (ok, down, stopped per service) | Selesai (di kode, belum CI) | `src/http/mod.rs` (`dashboard_health`) |
-| Fase 2: baterai dan suhu dari Android lewat JNI (`nativeSetDevicePower`) | Selesai (di kode, belum CI) | `src/jni_bridge.rs`, `src/monitor.rs`, `PowerPolicy.kt` |
-| Fase 2: mode adaptif (normal, saving, critical) di engine, efeknya ke riwayat dan health, tampil di dashboard | Selesai (di kode, belum CI) | `src/monitor.rs` (`decide_mode`), `src/engine/mod.rs`, `src/http/mod.rs` (`dashboard_health`), `DashboardScreen.kt` (`ModeLine`) |
-| Fase 2: `DashboardScreen.kt` memakai data backend | Selesai (di kode, belum CI). Riwayat RAM masih dari sampel aplikasi. | `DashboardScreen.kt`, `MainActivity.kt` |
-| Fase 3 backend: search, analytics, move, link SQLite (hash token) | Selesai (di kode, belum CI). Tes HTTP di `tests/storage_http.rs` | `src/storage/mod.rs`, `src/shares.rs`, `src/http/mod.rs` |
-| Fase 3: layar pindah file, analitik, pencarian di Android | Kode ditulis, belum dikompilasi dan belum diuji di perangkat | `StorageTools.kt`, `FileManagerScreen.kt` |
-| Fase 3: storage eksternal dan izin per file | Upload dari SAF lewat pemilih berkas sudah ada. Folder SAF permanen belum. Izin per link hanya baca, sesuai keputusan 2 | `FileManagerScreen.kt` (`pickFile`) |
-| Fase 4: layar foto, galeri, album di Android | Kode ditulis, belum dikompilasi dan belum diuji di perangkat | `PhotoScreen.kt`, `PhotoApi.kt` |
-| Fase 4: WorkManager, MediaStore | Tidak dikerjakan. Impor manual memakai pemilih foto sistem. | - |
-| Fase 4: dedup dua tahap (ukuran dan waktu dulu, hash bila cocok) | Belum | `src/photos.rs` |
-| Fase 5: HubScreen, HubClient, layar kode pairing | Belum | - |
-| Fase 5: browse `_nex._tcp` di LAN | Belum | `LanDiscovery.kt` hanya mengumumkan `_http._tcp` |
-| Fase 6: media (folder `media/`, judul dari nama file, poster dan subtitle pendamping, tiket khusus sesi) | Kode direvisi, belum lolos CI | `src/media.rs`, `src/http/mod.rs`, `tests/media.rs` |
-| Fase 7 sampai 12 | Belum dimulai. Fase 7 menunggu persetujuan Fase 6 | `docs/PHASE-7-PLAN.md` |
+| 1. Audit & Stabilization | Sebagian | Verifikasi fitur lama di perangkat belum dilakukan. |
+| 2. Dashboard & Adaptive Core | Sebagian | Dashboard Android: CPU persen, uptime, koneksi aktif belum ada. |
+| 3. Advanced NAS & Storage | Sebagian | Layar Android belum diuji. Preview, filter jenis, izin per file, folder SAF belum. |
+| 4. Photo Backup & Recovery | Sebagian | Dedup dua tahap, WorkManager, backup terjadwal belum. |
+| 5. Network & Device Hub | Sebagian | HubScreen, klien hub, penemuan `_nex._tcp` di LAN belum. |
+| 6. Media Server | Kode direvisi, belum lolos CI | `src/media.rs`, `src/http/mod.rs`, `tests/media.rs`. Detail di `docs/PHASE-6-PLAN.md`. |
+| 7. App Center & Service Runtime | Belum | Layanan masih flag di database. Menunggu persetujuan Fase 6, lalu rencana di `docs/PHASE-7-PLAN.md`. |
+| 8. Home Automation | Belum | |
+| 9. Security Center | Sebagian | Security Center Android, audit log, HTTPS, otorisasi perangkat belum. |
+| 10. Advanced Hosting | Sebagian | Reverse proxy, Git deploy, banyak domain belum. |
+| 11. Local AI Intelligence | Belum | |
+| 12. Production Release | Sebagian | Tes regresi, dokumentasi instalasi, panduan backup belum. |
 
 ## Keputusan yang masih menunggu pemilik
 
-Lihat bagian 3 di `docs/UPGRADE-IMPACT.md`. Usulan default yang belum disetujui:
-1. Tabel `devices` tetap untuk klien. Registry hub memakai `hub_nodes`.
-2. Health service di Fase 2 (sudah dikerjakan sebagian: cek listener dan database, belum mengubah state service).
-3. Fase 3 sampai 5 diterima sebagai backend selesai, UI Android menyusul.
-4. Dedup foto dengan cek ukuran dan waktu ubah dulu.
+1. Persetujuan Fase 6 (revisi sudah dikirim, belum lolos CI).
+2. Arti "install" di Fase 7 untuk Android non-root: usulan mengaktifkan modul bawaan APK, bukan runtime pihak ketiga (lihat `docs/PHASE-7-PLAN.md`).
+3. Backup terjadwal: di Fase 8 (Automation) atau Fase 4 (Recovery).
+4. Dedup foto dengan cek ukuran dan waktu ubah dulu, lalu hash bila cocok (usulan Fase 4).
 
 ## Catatan teknis penting
 
 - `ok` untuk service berbasis listener (Web Server, API Server, File Server, Website Hosting) berarti TCP connect ke alamat bind berhasil dalam 500 ms dan engine sedang Running. Ini bukan jaminan setiap route berfungsi.
 - Rate limit disimpan di memori dan direset saat server berhenti. Batas ini dipakai bersama semua engine dalam satu proses. Tes di `tests/rate_limit.rs` memakai IP loopback yang sama, jadi urutan tes tidak boleh diubah sembarangan.
 - Login lockout (5 salah, kunci 60 detik) tetap berlaku di `auth.rs`. Rate limit ini lapisan tambahan.
-- Konflik nama tabel `devices` belum diselesaikan. Jangan membuat tabel lain dengan nama itu.
+- Tiket media (`/api/media/stream`, `poster`, `subtitle`) terikat ke sesi login. API token tidak bisa membuat tiket, dan tiket dicabut saat logout. Tiket terlihat di riwayat browser dan berlaku 4 jam.
+- Logger hanya mencatat path request, tanpa query string.
+- Tabel `devices` untuk klien. Jangan membuat tabel lain dengan nama itu.
 
-## Langkah berikutnya yang disarankan
+## Langkah berikutnya
 
-1. Pastikan CI hijau untuk commit Fase 1 dan 2 (tab Actions).
+1. Push revisi Fase 6 dan tunggu CI hijau (tab Actions). Kirim log error ke pengembang kalau ada yang merah.
 2. Jalankan tes Rust di Termux: `cd nex-core && CARGO_BUILD_JOBS=1 cargo test`.
-3. Uji Fase 2 Android di perangkat: baterai dan suhu tampil dan berubah saat dicas, serta fallback dari Android saat sysfs tidak bisa dibaca.
-4. Setelah pemilik menyetujui, kerjakan Fase 3 UI, Fase 4, Fase 5.
+3. Uji Fase 2 di perangkat: baterai dan suhu tampil dan berubah saat dicas, serta fallback saat sysfs tidak bisa dibaca.
+4. Setelah pemilik menyetujui Fase 6, mulai Fase 7 dengan rencana di `docs/PHASE-7-PLAN.md`.
