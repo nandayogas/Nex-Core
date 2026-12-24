@@ -98,3 +98,5 @@ Rincian per item ada di `CHECKLIST.md`.
 Lihat `docs/DASHBOARD-REDESIGN.md`. Grafik monitoring selesai di kode, bagian lain belum.
 - Akses cepat dashboard (`DashboardModules.kt`, pemetaan di `MainActivity.kt`): selesai di kode, belum CI. Modul tanpa layar sengaja dilewati.
 - Panel layanan dashboard (`DashboardServices.kt`): selesai di kode, belum CI. Butuh login admin di panel, sama seperti layar lain.
+- Kartu aktivitas dashboard (level dari engine, hitungan error dan peringatan): selesai di kode, belum CI.
+- Header dan ringkasan server dashboard: BELUM. Menunggu keputusan B (nama server) dan C (rumus health).

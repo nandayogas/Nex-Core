@@ -1,6 +1,6 @@
 # Redesign Dashboard: Futuristic Control Room
 
-Status: SEBAGIAN. Grafik monitoring, akses cepat, dan panel layanan sudah dikerjakan. Header dan ringkasan server belum.
+Status: SEBAGIAN. Grafik monitoring, akses cepat, panel layanan, dan aktivitas sudah dikerjakan. Header dan ringkasan server menunggu keputusan B dan C.
 Dikerjakan: sesi 2026-12-24, berdasarkan keputusan default yang diajukan (lihat bagian Keputusan).
 
 ## Yang sudah dikerjakan (di kode, belum dikompilasi)
@@ -29,6 +29,11 @@ Dikerjakan: sesi 2026-12-24, berdasarkan keputusan default yang diajukan (lihat 
   - Polling tiap 5 detik. Sesi yang habis (HTTP 401) meminta login ulang.
 - `MainActivity.kt`: meneruskan `apiBase = addr` ke dashboard.
 
+- `DashboardScreen.kt`, kartu aktivitas:
+  - Membaca level dari engine (`INFO`, `WARN`, `ERROR`), bukan menebak dari kata di dalam pesan. Sebelumnya pesan info yang memuat kata "error" ikut berwarna merah.
+  - Menampilkan 8 baris terbaru.
+  - Hitungan error dan peringatan hanya dari baris yang sedang tampil.
+
 ## Keputusan (usulan default yang dipakai)
 
 - A. Rentang di atas data yang terkumpul: data hanya dari sampel sejak layar dibuka, dan diberi label. Backend tidak diubah.
@@ -49,7 +54,6 @@ Dikerjakan: sesi 2026-12-24, berdasarkan keputusan default yang diajukan (lihat 
 - Panel ringkasan server dengan health % dan tombol Restart yang sudah ada (perlu keputusan C).
 - Kartu RAM, Storage, dan Network dengan tampilan baru (sekarang memakai `MetricTile` lama).
 - Quick access: sudah dikerjakan, lihat bagian di atas. Automation, Intelligence, dan Recovery menunggu layarnya dibuat.
-- Recent activity dari log nyata.
 - Penyesuaian layout tablet untuk grafik baru.
 
 ## Cara verifikasi

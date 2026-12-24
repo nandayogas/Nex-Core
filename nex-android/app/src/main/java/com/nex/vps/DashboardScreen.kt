@@ -30,6 +30,9 @@ private const val NET_HISTORY = 30
 /** Batas sampel grafik di memori. Pada jeda sekitar 2 detik ini kira-kira satu jam. */
 private const val MAX_SAMPLES = 1800
 
+/** Jumlah baris aktivitas yang ditampilkan di dashboard. */
+private const val ACTIVITY_LIMIT = 8
+
 /** Lebar minimal (dp) untuk tata letak dua kolom di tablet. */
 private const val WIDE_LAYOUT_DP = 640
 
@@ -420,9 +423,22 @@ private fun batteryColor(percent: Int?, charging: Boolean?): Color = when {
 }
 
 /** Warna baris log: error merah, peringatan amber, selainnya abu-abu. */
-private fun logColor(line: String): Color = when {
-    line.contains("error", ignoreCase = true) || line.contains("gagal", ignoreCase = true) -> NexColors.Danger
-    line.contains("peringatan", ignoreCase = true) || line.contains("warn", ignoreCase = true) -> NexColors.Folder
+/** Satu baris aktivitas. Format dari MainActivity: "LEVEL  pesan", dengan dua spasi sebagai pemisah. */
+private data class ActivityItem(val level: String, val message: String)
+
+private fun parseActivity(line: String): ActivityItem {
+    val idx = line.indexOf("  ")
+    return if (idx > 0) {
+        ActivityItem(line.substring(0, idx).lowercase(), line.substring(idx + 2).trim())
+    } else {
+        ActivityItem("info", line.trim())
+    }
+}
+
+/** Warna berdasarkan level dari engine, bukan dari kata di dalam pesan. */
+private fun levelColor(level: String): Color = when (level) {
+    "error" -> NexColors.Danger
+    "warn", "warning" -> NexColors.Folder
     else -> NexColors.TextSecondary
 }
 
@@ -558,15 +574,49 @@ private fun ControlRow(
 
 @Composable
 private fun ActivityCard(logs: String) {
-    // Log engine berurutan dari yang lama ke yang baru. Tampilkan 5 terbaru, terbaru di atas.
-    val lines = logs.lines().filter { it.isNotBlank() }.takeLast(5).reversed()
+    // Log engine berurutan dari yang lama ke yang baru. Tampilkan yang terbaru, terbaru di atas.
+    val items = logs.lines()
+        .filter { it.isNotBlank() }
+        .takeLast(ACTIVITY_LIMIT)
+        .map { parseActivity(it) }
+        .reversed()
+    // Hitungan ini hanya dari baris yang sedang ditampilkan, bukan dari seluruh riwayat.
+    val errors = items.count { it.level == "error" }
+    val warnings = items.count { it.level == "warn" || it.level == "warning" }
+
     NexCard(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Aktivitas terbaru", color = NexColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
-        if (lines.isEmpty()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "Aktivitas terbaru",
+                color = NexColors.TextPrimary,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            if (errors > 0 || warnings > 0) {
+                Text(
+                    "$errors error · $warnings peringatan",
+                    color = if (errors > 0) NexColors.Danger else NexColors.Folder,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+        if (items.isEmpty()) {
             Text("(belum ada log)", color = NexColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
         } else {
-            lines.forEach {
-                Text(it, color = logColor(it), style = MaterialTheme.typography.bodySmall)
+            items.forEach { item ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        item.level.uppercase(),
+                        color = levelColor(item.level),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    Text(
+                        item.message,
+                        color = NexColors.TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
