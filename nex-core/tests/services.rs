@@ -50,7 +50,7 @@ async fn request(
 }
 
 #[test]
-fn keys_roundtrip_and_only_three_are_toggleable() {
+fn keys_roundtrip_and_only_four_are_toggleable() {
     for id in ServiceId::ALL {
         assert_eq!(ServiceId::from_key(id.key()), Some(id));
     }
@@ -65,7 +65,8 @@ fn keys_roundtrip_and_only_three_are_toggleable() {
         vec![
             ServiceId::ApiServer,
             ServiceId::FileServer,
-            ServiceId::WebsiteHosting
+            ServiceId::WebsiteHosting,
+            ServiceId::MediaServer
         ]
     );
 }
