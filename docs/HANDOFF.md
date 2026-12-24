@@ -92,3 +92,7 @@ Rincian per item ada di `CHECKLIST.md`.
 2. Jalankan tes Rust di Termux: `cd nex-core && CARGO_BUILD_JOBS=1 cargo test`.
 3. Uji Fase 2 di perangkat: baterai dan suhu tampil dan berubah saat dicas, serta fallback saat sysfs tidak bisa dibaca.
 4. Fase 7: setelah CI hijau, ubah layar App Manager Android ke `/api/apps` dan tambahkan kontrol install, uninstall, start, stop, restart.
+
+## Redesign dashboard
+
+Lihat `docs/DASHBOARD-REDESIGN.md`. Grafik monitoring selesai di kode, bagian lain belum.

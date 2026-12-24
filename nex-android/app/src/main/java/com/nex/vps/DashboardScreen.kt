@@ -27,6 +27,9 @@ import com.nex.vps.ui.theme.NexColors
 
 private const val NET_HISTORY = 30
 
+/** Batas sampel grafik di memori. Pada jeda sekitar 2 detik ini kira-kira satu jam. */
+private const val MAX_SAMPLES = 1800
+
 /** Lebar minimal (dp) untuk tata letak dua kolom di tablet. */
 private const val WIDE_LAYOUT_DP = 640
 
@@ -64,14 +67,8 @@ fun DashboardScreen(
     val busy = serverState == "STARTING" || serverState == "STOPPING"
     val (label, color) = serverStateLabel(serverState)
 
-    // Riwayat CPU dari sampel aplikasi. Hanya bertambah saat nilai baru datang.
-    val cpuHistory = remember { mutableStateListOf<Double>() }
-    LaunchedEffect(cpuPercent) {
-        cpuPercent?.let {
-            cpuHistory.add(it / 100.0)
-            if (cpuHistory.size > NET_HISTORY) cpuHistory.removeAt(0)
-        }
-    }
+    // Sampel grafik: ber-timestamp, dan nilai yang belum tersedia tetap null (tidak diisi).
+    val samples = remember { mutableStateListOf<MonitorSample>() }
     val net = rememberNetSampler()
 
     // RAM dari /proc lebih akurat. Jika belum tersedia, pakai data DeviceInfo.
@@ -84,6 +81,18 @@ fun DashboardScreen(
         (usedRamGb / totalRamGb * 100.0).toFloat()
     } else {
         null
+    }
+
+    // Satu sampel tiap kali CPU atau RAM berubah. Waktu diambil dari jam perangkat saat nilai datang.
+    LaunchedEffect(cpuPercent, ramPercent) {
+        samples.add(
+            MonitorSample(
+                timeMs = System.currentTimeMillis(),
+                cpu = cpuPercent?.toDouble(),
+                ram = ramPercent?.toDouble(),
+            ),
+        )
+        if (samples.size > MAX_SAMPLES) samples.removeAt(0)
     }
 
     val usedStorage = device?.let { it.storageTotalGb - it.storageFreeGb }
@@ -168,7 +177,7 @@ fun DashboardScreen(
                 value = cpuPercent?.let { "%.0f%%".format(it) } ?: "—",
                 sub = cpuSub,
                 modifier = Modifier.weight(1f),
-                spark = cpuHistory.toList(),
+                spark = samples.mapNotNull { it.cpu?.div(100.0) },
                 sparkMax = 1.0,
                 dot = usageColor(cpuPercent),
             )
@@ -234,10 +243,9 @@ fun DashboardScreen(
     }
 
     val chart: @Composable () -> Unit = {
-        ActivityChart(
-            cpu = cpuHistory.toList(),
-            ram = ramHistory,
-            net = net.history.toList(),
+        LiveMonitoringChart(
+            samples = samples.toList(),
+            netText = net.down?.let { "↓ ${formatRate(it)}" } ?: "—",
         )
     }
 
@@ -482,39 +490,6 @@ private fun LegendDot(label: String, color: Color) {
                 .background(color),
         )
         Text(label, color = NexColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
-    }
-}
-
-/**
- * Grafik gabungan CPU, RAM, dan jaringan dari sampel aplikasi. CPU dan RAM memakai skala 0 sampai 100%,
- * jaringan memakai skala sendiri karena satuannya byte per detik.
- */
-@Composable
-private fun ActivityChart(cpu: List<Double>, ram: List<Double>, net: List<Double>) {
-    NexCard(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                "Aktivitas real-time",
-                color = NexColors.TextPrimary,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            LegendDot("CPU", NexColors.Online)
-            Spacer(Modifier.width(8.dp))
-            LegendDot("RAM", NexColors.PrimaryLight)
-            Spacer(Modifier.width(8.dp))
-            LegendDot("Jaringan", NexColors.Accent)
-        }
-        Box(modifier = Modifier.fillMaxWidth().height(120.dp)) {
-            Sparkline(values = cpu, color = NexColors.Online, modifier = Modifier.fillMaxSize(), maxValue = 1.0)
-            Sparkline(values = ram, color = NexColors.PrimaryLight, modifier = Modifier.fillMaxSize(), maxValue = 1.0)
-            Sparkline(values = net, color = NexColors.Accent, modifier = Modifier.fillMaxSize())
-        }
-        Text(
-            if (cpu.size < 2) "Mengumpulkan sampel..." else "${cpu.size} sampel terakhir sejak layar ini dibuka",
-            color = NexColors.TextSecondary,
-            style = MaterialTheme.typography.bodySmall,
-        )
     }
 }
 
