@@ -1,37 +1,17 @@
 package com.nex.vps
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -45,9 +25,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.BackHandler
 import com.nex.vps.ui.theme.NexColors
 import java.net.ConnectException
 import kotlinx.coroutines.Dispatchers
@@ -56,84 +36,105 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+/**
+ * Satu aplikasi dari `/api/apps`. [status] berasal dari pemeriksaan nyata di server:
+ * "running", "stopped", "down", atau "uninstalled".
+ */
 data class ServiceItem(
     val id: String,
     val label: String,
-    val enabled: Boolean,
-    val running: Boolean,
     val toggleable: Boolean,
+    val installed: Boolean,
+    val enabled: Boolean,
+    val status: String,
     val detail: String,
 )
 
 /**
- * Klien API layanan. Memakai koneksi dan penanganan error yang sama dengan FileApi.
+ * Klien API aplikasi. Memakai koneksi dan penanganan error yang sama dengan FileApi.
  * Dipanggil dari thread IO saja.
  */
 object ServiceApi {
+    private fun parse(o: JSONObject) = ServiceItem(
+        id = o.getString("id"),
+        label = o.getString("label"),
+        toggleable = o.getBoolean("toggleable"),
+        installed = o.getBoolean("installed"),
+        enabled = o.getBoolean("enabled"),
+        status = o.getString("status"),
+        detail = o.getString("detail"),
+    )
+
     fun list(base: String, token: String): List<ServiceItem> {
-        val c = FileApi.conn(Net.url(base, "/api/services"), "GET", token)
+        val c = FileApi.conn(Net.url(base, "/api/apps"), "GET", token)
         try {
             if (c.responseCode !in 200..299) throw FileApi.errorOf(c)
-            val arr = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("services")
-            return (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                ServiceItem(
-                    id = o.getString("id"),
-                    label = o.getString("label"),
-                    enabled = o.getBoolean("enabled"),
-                    running = o.getBoolean("running"),
-                    toggleable = o.getBoolean("toggleable"),
-                    detail = o.getString("detail"),
-                )
-            }
+            val arr = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("apps")
+            return (0 until arr.length()).map { i -> parse(arr.getJSONObject(i)) }
         } finally {
             c.disconnect()
         }
     }
 
-    fun toggle(base: String, token: String, id: String, enabled: Boolean) {
-        val c = FileApi.conn(Net.url(base, "/api/services/toggle"), "POST", token)
+    /** `action` salah satu dari: install, uninstall, start, stop, restart. */
+    fun action(base: String, token: String, id: String, action: String): ServiceItem {
+        val c = FileApi.conn(Net.url(base, "/api/apps/$action"), "POST", token)
         try {
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
             c.outputStream.use {
-                it.write(JSONObject().put("id", id).put("enabled", enabled).toString().toByteArray())
+                it.write(JSONObject().put("id", id).toString().toByteArray())
             }
             if (c.responseCode !in 200..299) throw FileApi.errorOf(c)
+            return parse(JSONObject(c.inputStream.bufferedReader().readText()))
         } finally {
             c.disconnect()
         }
     }
 }
 
-/** Satu baris layanan: nama, keterangan, status, dan switch jika layanan itu boleh dimatikan. */
+/** Satu baris aplikasi: nama, status, dan tombol sesuai keadaannya. */
 @Composable
-private fun ServiceRow(item: ServiceItem, busy: Boolean, onToggle: (Boolean) -> Unit) {
-    val (statusText, statusColor) = when {
-        !item.enabled -> "Nonaktif" to NexColors.Danger
-        item.running -> "Running" to NexColors.Online
-        else -> "Stopped" to NexColors.TextSecondary
-    }
-    val icon = when {
-        item.id.contains("file") -> NexIcon.FOLDER
-        item.id.contains("api") -> NexIcon.CODE
-        item.id.contains("db") || item.id.contains("data") -> NexIcon.SETTINGS
-        item.id.contains("web") || item.id.contains("site") -> NexIcon.NETWORK
-        else -> NexIcon.TOOLS
+private fun ServiceRow(
+    item: ServiceItem,
+    busy: Boolean,
+    onAction: (String) -> Unit,
+    onUninstallRequest: () -> Unit,
+) {
+    val (statusText, statusColor) = when (item.status) {
+        "running" -> "Running" to NexColors.Online
+        "stopped" -> "Stopped" to NexColors.TextSecondary
+        "down" -> "Gagal diperiksa" to NexColors.Danger
+        "uninstalled" -> "Belum dipasang" to NexColors.TextSecondary
+        else -> item.status to NexColors.TextSecondary
     }
     NexCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBubble(icon, NexColors.Primary)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(item.label, style = MaterialTheme.typography.titleMedium, color = NexColors.TextPrimary)
-                Text(statusText, style = MaterialTheme.typography.labelMedium, color = statusColor)
-                Text(item.detail, style = MaterialTheme.typography.bodySmall, color = NexColors.TextSecondary)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(item.label, style = MaterialTheme.typography.titleMedium, color = NexColors.TextPrimary)
+                    Text(statusText, style = MaterialTheme.typography.labelMedium, color = statusColor)
+                    Text(item.detail, style = MaterialTheme.typography.bodySmall, color = NexColors.TextSecondary)
+                }
+                if (item.toggleable && item.installed) {
+                    Switch(
+                        checked = item.enabled,
+                        enabled = !busy,
+                        onCheckedChange = { onAction(if (it) "start" else "stop") }
+                    )
+                }
             }
-            if (item.toggleable) {
-                Switch(checked = item.enabled, enabled = !busy, onCheckedChange = onToggle)
-            } else {
+            if (!item.toggleable) {
                 Text("Selalu aktif", style = MaterialTheme.typography.labelSmall, color = NexColors.TextSecondary)
+            } else if (!item.installed) {
+                Button(enabled = !busy, onClick = { onAction("install") }) { Text("Pasang") }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = !busy && item.enabled, onClick = { onAction("restart") }) {
+                        Text("Restart")
+                    }
+                    TextButton(enabled = !busy, onClick = onUninstallRequest) { Text("Lepas") }
+                }
             }
         }
     }
@@ -148,6 +149,7 @@ fun AppManagerScreen(base: String, onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableStateOf(0) }
+    var pendingUninstall by remember { mutableStateOf<ServiceItem?>(null) }
 
     // Semua request jaringan jalan di thread IO; hasil dan error dikembalikan ke UI.
     fun <T> call(work: () -> T, onOk: (T) -> Unit) {
@@ -174,7 +176,7 @@ fun AppManagerScreen(base: String, onBack: () -> Unit) {
         }
     }
 
-    // Muat ulang daftar saat masuk, lalu tiap 3 detik agar status RUNNING/STOPPED tetap segar.
+    // Muat ulang daftar saat masuk, lalu tiap 3 detik agar status tetap segar.
     LaunchedEffect(token, reloadKey) {
         val t = token ?: return@LaunchedEffect
         call({ ServiceApi.list(base, t) }) { services = it }
@@ -196,7 +198,7 @@ fun AppManagerScreen(base: String, onBack: () -> Unit) {
         ) {
             Text("App Manager", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Masuk dengan password admin untuk mengatur layanan.",
+                "Masuk dengan password admin untuk mengatur aplikasi.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = NexColors.TextSecondary
             )
@@ -225,13 +227,38 @@ fun AppManagerScreen(base: String, onBack: () -> Unit) {
         return
     }
 
+    fun runAction(item: ServiceItem, action: String) {
+        call({ ServiceApi.action(base, current, item.id, action) }) {
+            reloadKey += 1
+        }
+    }
+
+    pendingUninstall?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingUninstall = null },
+            title = { Text("Lepas ${item.label}?") },
+            text = {
+                Text("Aplikasi dinonaktifkan dan dilepas dari daftar aktif. File di penyimpanan tidak dihapus.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingUninstall = null
+                    runAction(item, "uninstall")
+                }) { Text("Lepas") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUninstall = null }) { Text("Batal") }
+            }
+        )
+    }
+
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         NexAppBar(title = "App Manager", leading = NexIcon.BACK, onLeading = onBack)
         Text(
-            "Mematikan layanan langsung berlaku. Web Server dan Database selalu aktif.",
+            "Status berasal dari pemeriksaan server. Web Server dan Database selalu aktif.",
             style = MaterialTheme.typography.bodySmall,
             color = NexColors.TextSecondary
         )
@@ -248,11 +275,8 @@ fun AppManagerScreen(base: String, onBack: () -> Unit) {
                 ServiceRow(
                     item = item,
                     busy = busy,
-                    onToggle = { enabled ->
-                        call({ ServiceApi.toggle(base, current, item.id, enabled) }) {
-                            reloadKey += 1
-                        }
-                    }
+                    onAction = { action -> runAction(item, action) },
+                    onUninstallRequest = { pendingUninstall = item },
                 )
             }
         }
@@ -260,6 +284,6 @@ fun AppManagerScreen(base: String, onBack: () -> Unit) {
             onClick = { reloadKey += 1 },
             enabled = !busy,
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Muat ulang layanan") }
+        ) { Text("Muat ulang aplikasi") }
     }
 }

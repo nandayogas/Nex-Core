@@ -83,7 +83,7 @@ Catatan: sampai saat ini belum ada fase yang memenuhi seluruh Definition of Done
 - [x] Backend install, uninstall, start, stop, restart, update (`/api/apps/*`), dengan tes di `tests/apps.rs`
 - [x] Uninstall tidak menghapus data pengguna (file di penyimpanan tetap ada)
 - [x] Aplikasi inti (Web Server, Database) tidak bisa dilepas atau dimatikan
-- [ ] Layar App Manager di Android masih memakai `/api/services`, belum `/api/apps`
+- [~] Layar App Manager di Android memakai `/api/apps` dengan tombol Pasang, Restart, Lepas (kode ditulis, belum diuji di perangkat)
 - [ ] Dashboard web untuk aplikasi
 - [ ] Configure: belum ada parameter per modul yang bisa diatur
 - [ ] Update: belum ada versi lain selain APK yang terpasang
