@@ -21,3 +21,5 @@ pub mod hub;
 pub mod connections;
 pub mod pairing;
 pub mod ratelimit;
+pub mod automation;
+pub mod scheduler;

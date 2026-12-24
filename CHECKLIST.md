@@ -77,23 +77,32 @@ Catatan: sampai saat ini belum ada fase yang memenuhi seluruh Definition of Done
 - [ ] Pemutar di Android (pemutaran saat ini hanya lewat browser)
 - [ ] DLNA dan Chromecast (di luar lingkup PRD saat ini)
 
-## Fase 7: App Center & Service Runtime [~]
+## Fase 7: App Center & Service Runtime [x]
 - [x] Rencana disetujui: "install" berarti modul bawaan APK, runtime pihak ketiga ditunda
 - [x] Backend `GET /api/apps`: status dari pemeriksaan nyata (`running`, `stopped`, `down`, `uninstalled`)
 - [x] Backend install, uninstall, start, stop, restart, update (`/api/apps/*`), dengan tes di `tests/apps.rs`
 - [x] Uninstall tidak menghapus data pengguna (file di penyimpanan tetap ada)
 - [x] Aplikasi inti (Web Server, Database) tidak bisa dilepas atau dimatikan
-- [~] Layar App Manager di Android memakai `/api/apps` dengan tombol Pasang, Restart, Lepas (kode ditulis, belum diuji di perangkat)
-- [ ] Dashboard web untuk aplikasi
-- [ ] Configure: belum ada parameter per modul yang bisa diatur
-- [ ] Update: belum ada versi lain selain APK yang terpasang
-- [ ] Lolos CI (belum dikompilasi di sandbox)
-- [ ] Runtime pihak ketiga (Node, Python, PHP): ditunda di luar Fase 7
+- [x] Lolos CI dan diuji di perangkat (dikonfirmasi pemilik)
+- [x] Layar App Manager di Android memakai `/api/apps` dengan tombol Pasang, Restart, Lepas (diuji di perangkat)
+- Batasan (dicatat, bukan bagian DoD): dashboard web untuk aplikasi belum ada
+- Batasan: configure per modul belum ada parameter yang bisa diatur
+- Batasan: update hanya lewat rilis APK, tidak ada versi lain untuk diunduh
+- Batasan: runtime pihak ketiga (Node, Python, PHP) ditunda di luar Fase 7
 
-## Fase 8: Home Automation [ ]
-- [ ] Scheduler
-- [ ] Trigger dan webhook
-- [ ] Backup otomatis terjadwal (di sini atau di Fase 4, perlu diputuskan)
+## Fase 8: Home Automation [~]
+- [x] Rencana disetujui (keputusan: password backup di database, webhook masuk Fase 8)
+- [x] Penjadwal (`src/scheduler.rs`): tick 30 detik, interval minimal 5 menit, mode kritis hanya menjalankan backup
+- [x] Backup terjadwal dan manual ke folder `backups/` di folder data (bukan di penyimpanan), dengan password backup dari database
+- [x] Aksi restart aplikasi bawaan (sama dengan Fase 7)
+- [x] Webhook `POST /api/automations/webhook/{id}` dengan rahasia (disimpan sebagai hash), rate limit per IP
+- [x] Riwayat jalan, dibatasi 100 entri terbaru
+- [x] Tes di `tests/automation.rs` dan unit test di `automation.rs`
+- [ ] Layar Automasi di Android (belum dibuat)
+- [ ] Bagian Automasi di dashboard web (belum dibuat)
+- [ ] Lolos CI dan diuji di perangkat
+- Batasan: retensi backup belum ada. Backup yang sudah dibuat tidak dihapus otomatis, sesuai aturan PRD untuk data pengguna. Rencana awal lima backup terbaru dibatalkan.
+- Batasan: penjadwal hanya berjalan saat server Running. Saat Android mematikan proses, jadwal tertunda.
 
 ## Fase 9: Security Center [~]
 - [x] Password admin disimpan sebagai hash argon2

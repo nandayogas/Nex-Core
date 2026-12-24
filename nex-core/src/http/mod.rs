@@ -2399,6 +2399,219 @@ fn sidecar_response(bytes: Vec<u8>, mime: &'static str) -> Response {
     res
 }
 
+// ---------- Fase 8: otomatisasi ----------
+
+#[derive(Deserialize)]
+struct AutomationNew {
+    name: String,
+    kind: String,
+    action: String,
+    #[serde(default)]
+    target: String,
+    #[serde(default)]
+    interval_s: i64,
+}
+
+#[derive(Deserialize)]
+struct AutomationIdBody {
+    id: i64,
+}
+
+#[derive(Deserialize)]
+struct AutomationToggle {
+    id: i64,
+    enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct BackupPasswordBody {
+    password: String,
+}
+
+fn automation_error(e: crate::automation::AutoError) -> Response {
+    use crate::automation::AutoError;
+    match e {
+        AutoError::Full => error_response(StatusCode::CONFLICT, "batas otomatisasi sudah tercapai"),
+        AutoError::Invalid(msg) => error_response(StatusCode::BAD_REQUEST, msg),
+        AutoError::NotFound => error_response(StatusCode::NOT_FOUND, "otomatisasi tidak ditemukan"),
+        AutoError::Db(msg) => {
+            error!(error = %msg, "kesalahan penyimpanan otomatisasi");
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan internal")
+        }
+    }
+}
+
+fn automation_db_error(e: rusqlite::Error) -> Response {
+    automation_error(crate::automation::AutoError::Db(e.to_string()))
+}
+
+/// Daftar otomatisasi. Rahasia dan password backup tidak pernah ikut dikirim.
+async fn automations_list(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    let list = match engine.automations().list() {
+        Ok(list) => list,
+        Err(e) => return automation_db_error(e),
+    };
+    let password_set = match engine.automations().backup_password() {
+        Ok(p) => p.is_some(),
+        Err(e) => return automation_db_error(e),
+    };
+    Json(json!({ "automations": list, "backup_password_set": password_set })).into_response()
+}
+
+/// Membuat otomatisasi. Untuk webhook, `secret` hanya dikirim sekali di balasan ini.
+async fn automations_create(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<AutomationNew>,
+) -> Response {
+    let name = body.name.trim().to_string();
+    let target = body.target.trim().to_string();
+    if let Err(e) = crate::automation::validate_new(&name, &body.kind, &body.action, &target, body.interval_s) {
+        return automation_error(e);
+    }
+    if body.action == "backup" {
+        match engine.automations().backup_password() {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                return error_response(StatusCode::BAD_REQUEST, "atur password backup dulu");
+            }
+            Err(e) => return automation_db_error(e),
+        }
+    }
+    let (secret, secret_hash) = if body.kind == "webhook" {
+        let s = crate::auth::random_token();
+        let h = crate::automation::sha256_hex(&s);
+        (Some(s), Some(h))
+    } else {
+        (None, None)
+    };
+    let interval_s = if body.kind == "schedule" { body.interval_s } else { 0 };
+    let new = crate::automation::NewAutomation {
+        name,
+        kind: body.kind,
+        action: body.action,
+        target,
+        interval_s,
+        secret_hash,
+    };
+    match engine.automations().create(new, crate::scheduler::now_ms()) {
+        Ok(id) => Json(json!({ "id": id, "secret": secret })).into_response(),
+        Err(e) => automation_error(e),
+    }
+}
+
+async fn automations_toggle(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<AutomationToggle>,
+) -> Response {
+    match engine.automations().set_enabled(body.id, body.enabled) {
+        Ok(()) => Json(json!({ "id": body.id, "enabled": body.enabled })).into_response(),
+        Err(e) => automation_error(e),
+    }
+}
+
+async fn automations_delete(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<AutomationIdBody>,
+) -> Response {
+    match engine.automations().delete(body.id) {
+        Ok(()) => Json(json!({ "id": body.id, "deleted": true })).into_response(),
+        Err(e) => automation_error(e),
+    }
+}
+
+/// Menjalankan sekarang dan menunggu hasilnya.
+async fn automations_run(
+    _auth: Authed,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<AutomationIdBody>,
+) -> Response {
+    let auto = match engine.automations().get(body.id) {
+        Ok(Some(a)) => a,
+        Ok(None) => return automation_error(crate::automation::AutoError::NotFound),
+        Err(e) => return automation_db_error(e),
+    };
+    let (ok, message) = crate::scheduler::run_action(&engine, &auto).await;
+    if let Err(e) = engine
+        .automations()
+        .record_run(auto.id, "manual", ok, &message, crate::scheduler::now_ms())
+    {
+        return automation_db_error(e);
+    }
+    Json(json!({ "ok": ok, "message": message })).into_response()
+}
+
+async fn automations_runs(_auth: Authed, State(engine): State<ServerEngine>) -> Response {
+    match engine.automations().runs() {
+        Ok(runs) => Json(json!({ "runs": runs })).into_response(),
+        Err(e) => automation_db_error(e),
+    }
+}
+
+async fn automations_backup_password(
+    _auth: SessionOnly,
+    State(engine): State<ServerEngine>,
+    Json(body): Json<BackupPasswordBody>,
+) -> Response {
+    if body.password.chars().count() < 8 {
+        return error_response(StatusCode::BAD_REQUEST, "password minimal 8 karakter");
+    }
+    match engine.automations().set_backup_password(&body.password) {
+        Ok(()) => Json(json!({ "backup_password_set": true })).into_response(),
+        Err(e) => automation_db_error(e),
+    }
+}
+
+/// Webhook tanpa login. Dilindungi rahasia di header `X-Nex-Secret` dan rate limit per IP.
+/// Balasan `202` berarti aksi dijalankan di latar belakang.
+async fn automations_webhook(
+    State(engine): State<ServerEngine>,
+    Path(id): Path<i64>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    let now = crate::scheduler::now_ms();
+    if !crate::ratelimit::allow(&format!("webhook-{}", peer.ip()), now) {
+        return error_response(
+            StatusCode::TOO_MANY_REQUESTS,
+            "terlalu banyak permintaan, coba lagi sebentar",
+        );
+    }
+    let Some(secret) = headers.get("x-nex-secret").and_then(|v| v.to_str().ok()) else {
+        return error_response(StatusCode::UNAUTHORIZED, "rahasia tidak berlaku");
+    };
+    // Tanpa rahasia dan id tidak dikenal memberi jawaban yang sama, supaya tidak bisa ditebak.
+    let stored = match engine.automations().secret_hash(id) {
+        Ok(Some(h)) => h,
+        Ok(None) => return error_response(StatusCode::UNAUTHORIZED, "rahasia tidak berlaku"),
+        Err(e) => return automation_db_error(e),
+    };
+    if crate::automation::sha256_hex(secret) != stored {
+        return error_response(StatusCode::UNAUTHORIZED, "rahasia tidak berlaku");
+    }
+    let auto = match engine.automations().get(id) {
+        Ok(Some(a)) if a.enabled && a.kind == "webhook" => a,
+        Ok(_) => return error_response(StatusCode::CONFLICT, "otomatisasi nonaktif"),
+        Err(e) => return automation_db_error(e),
+    };
+    let job_engine = engine.clone();
+    tokio::spawn(async move {
+        let (ok, message) = crate::scheduler::run_action(&job_engine, &auto).await;
+        if let Err(e) = job_engine.automations().record_run(
+            auto.id,
+            "webhook",
+            ok,
+            &message,
+            crate::scheduler::now_ms(),
+        ) {
+            error!(error = %e, "gagal mencatat hasil webhook");
+        }
+    });
+    (StatusCode::ACCEPTED, Json(json!({ "queued": true }))).into_response()
+}
+
 /// Membatasi laju endpoint login, setup, dan redeem pairing per IP.
 async fn rate_limit(req: Request, next: Next) -> Response {
     let guarded = matches!(
@@ -2481,6 +2694,13 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/apps/stop", post(apps_stop))
         .route("/api/apps/restart", post(apps_restart))
         .route("/api/apps/update", post(apps_update))
+        .route("/api/automations", get(automations_list).post(automations_create))
+        .route("/api/automations/toggle", post(automations_toggle))
+        .route("/api/automations/delete", post(automations_delete))
+        .route("/api/automations/run", post(automations_run))
+        .route("/api/automations/runs", get(automations_runs))
+        .route("/api/automations/backup-password", post(automations_backup_password))
+        .route("/api/automations/webhook/:id", post(automations_webhook))
         .route("/api/db", get(db_collections))
         .route("/api/db/items", get(db_items))
         .route("/api/db/set", post(db_set))

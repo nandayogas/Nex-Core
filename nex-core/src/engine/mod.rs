@@ -94,6 +94,7 @@ pub struct ServerEngine {
     pairing: Arc<crate::pairing::PairingStore>,
     kv: Arc<KvStore>,
     media: Arc<crate::media::MediaStore>,
+    automations: Arc<crate::automation::AutomationStore>,
     shutdown_tx: broadcast::Sender<()>,
     /// Jika true, server melayani HTTPS dengan sertifikat self-signed. Default: HTTP.
     tls: bool,
@@ -142,6 +143,7 @@ impl ServerEngine {
         engine.hub = Arc::new(crate::hub::HubStore::open(path)?);
         engine.connections = Arc::new(crate::connections::ConnectionHistory::open(path)?);
         engine.media = Arc::new(crate::media::MediaStore::open(path)?);
+        engine.automations = Arc::new(crate::automation::AutomationStore::open(path)?);
         engine.tls_dir = path.parent().unwrap_or(Path::new(".")).join("tls");
         Ok(engine)
     }
@@ -191,6 +193,10 @@ impl ServerEngine {
             connections: Arc::default(),
             pairing: Arc::default(),
             media: Arc::default(),
+            automations: Arc::new(
+                crate::automation::AutomationStore::in_memory()
+                    .expect("gagal membuat otomatisasi in-memory"),
+            ),
             kv: Arc::new(KvStore::in_memory().expect("gagal membuat database in-memory")),
             shutdown_tx: broadcast::channel(4).0,
             tls: false,
@@ -333,6 +339,16 @@ impl ServerEngine {
         &self.services
     }
 
+    pub fn automations(&self) -> &crate::automation::AutomationStore {
+        &self.automations
+    }
+
+    /// Folder data aplikasi (tempat `nex.db`, `storage/`, dan `tls/`). Induk dari folder penyimpanan.
+    /// Tersedia jika engine dibuat dengan `with_db`.
+    pub fn data_dir(&self) -> Option<PathBuf> {
+        self.storage.root().parent().map(Path::to_path_buf)
+    }
+
     /// Log terbaru dari engine (maksimal 200 entri).
     pub fn logs(&self) -> Vec<LogEntry> {
         self.logs.recent(200)
@@ -435,6 +451,8 @@ impl ServerEngine {
         g.task = Some(task);
         g.state = ServerState::Running;
         g.started = Some(std::time::Instant::now());
+        // Penjadwal otomatisasi ikut berhenti saat shutdown_tx dikirim di `stop`.
+        let _ = crate::scheduler::spawn(self.clone(), self.shutdown_tx.subscribe());
         let scheme = if self.tls { "https" } else { "http" };
         self.logs.push("INFO", format!("server RUNNING di {scheme}://{}", self.addr));
         info!(addr = %self.addr, scheme, "server RUNNING");

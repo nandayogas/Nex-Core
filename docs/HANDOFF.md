@@ -63,8 +63,8 @@ Rincian per item ada di `CHECKLIST.md`.
 | 4. Photo Backup & Recovery | Sebagian | Dedup dua tahap, WorkManager, backup terjadwal belum. |
 | 5. Network & Device Hub | Sebagian | HubScreen, klien hub, penemuan `_nex._tcp` di LAN belum. |
 | 6. Media Server | Kode direvisi, belum lolos CI | `src/media.rs`, `src/http/mod.rs`, `tests/media.rs`. Detail di `docs/PHASE-6-PLAN.md`. |
-| 7. App Center & Service Runtime | Backend selesai, belum lolos CI. Layar Android belum diubah. | `src/services.rs`, `src/http/mod.rs` (`apps_*`), `tests/apps.rs`. Rencana: `docs/PHASE-7-PLAN.md`. |
-| 8. Home Automation | Belum | |
+| 7. App Center & Service Runtime | Selesai. Lolos CI dan diuji di perangkat. Batasan dicatat di CHECKLIST. | `src/services.rs`, `src/http/mod.rs` (`apps_*`), `tests/apps.rs`. Rencana: `docs/PHASE-7-PLAN.md`. |
+| 8. Home Automation | Backend selesai, belum lolos CI. Layar Android dan web belum. | `src/automation.rs`, `src/scheduler.rs`, `src/http/mod.rs` (`automations_*`), `tests/automation.rs`. |
 | 9. Security Center | Sebagian | Security Center Android, audit log, HTTPS, otorisasi perangkat belum. |
 | 10. Advanced Hosting | Sebagian | Reverse proxy, Git deploy, banyak domain belum. |
 | 11. Local AI Intelligence | Belum | |

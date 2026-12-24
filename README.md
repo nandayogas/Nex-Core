@@ -42,8 +42,8 @@ Penomoran mengikuti PRD. Rincian per item ada di `CHECKLIST.md`.
 | 4. Photo Backup & Recovery | Sebagian | Unggah foto, dedup SHA-256, versi, restore, backup terenkripsi. Dedup dua tahap dan backup otomatis belum. |
 | 5. Network & Device Hub | Sebagian | Hub backend, pairing, riwayat request, akses Tailscale. Layar hub dan penemuan LAN belum. |
 | 6. Media Server | Kode direvisi | Pemindaian `media/`, streaming Range, poster, subtitle. Belum lolos CI. |
-| 7. App Center & Service Runtime | Backend selesai, belum lolos CI | `/api/apps` dengan status dari pemeriksaan nyata. Install, uninstall, start, stop, restart. Layar Android belum diubah. |
-| 8. Home Automation | Belum | |
+| 7. App Center & Service Runtime | Selesai | `/api/apps` dengan status dari pemeriksaan nyata. Install, uninstall, start, stop, restart. Layar Android belum diubah. |
+| 8. Home Automation | Backend selesai, belum lolos CI | Penjadwal, backup terjadwal, webhook. Layar Android belum. |
 | 9. Security Center | Sebagian | Login lockout, sesi, rate limit, API token. Security Center Android, audit log, HTTPS belum. |
 | 10. Advanced Hosting | Sebagian | Situs statis, hostname per situs, log akses. Reverse proxy dan Git deploy belum. |
 | 11. Local AI Intelligence | Belum | |

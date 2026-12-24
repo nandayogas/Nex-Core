@@ -104,6 +104,17 @@ Belum dimulai. Menunggu persetujuan per fase.
 - Data lama dipindah ke `pre-restore-<waktu>` (satu salinan terbaru), dan dikembalikan jika pemasangan gagal.
 - Dialog konfirmasi sebelum restore. `allowBackup="false"`.
 
+### Fase 8, Home Automation (backend selesai, belum lolos CI)
+
+- Tabel baru `automations`, `automation_runs`, dan `automation_settings` (aditif).
+- `automation.rs`: validasi, penyimpanan, `is_due`. Rahasia webhook disimpan sebagai hash SHA-256. Password backup disimpan di database sesuai keputusan pemilik dan tidak pernah dikirim ke klien.
+- `scheduler.rs`: penjadwal Tokio, tick 30 detik. Berjalan saat server Running. Mode kritis hanya menjalankan backup.
+- Aksi: `backup` (memakai `backup::export` ke `<data>/backups/`) dan `restart_app` (memakai aturan Fase 7).
+- Route: `/api/automations` (daftar dan buat), `toggle`, `delete`, `run`, `runs`, `backup-password`, dan `webhook/{id}`.
+- Deviasi dari rencana: tidak ada retensi lima backup terbaru. Backup tidak dihapus otomatis, karena PRD melarang penghapusan data pengguna.
+- Engine: `automations()` dan `data_dir()` (induk dari folder penyimpanan, tersedia lewat `with_db`).
+- Belum ada: layar Android dan bagian web. Belum dikompilasi di sandbox.
+
 ### Fase 7, App Center (backend selesai, belum lolos CI)
 
 - Tabel baru `service_installs` (aditif). Default aplikasi terpasang, jadi data lama tetap berlaku.
