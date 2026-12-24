@@ -35,7 +35,8 @@ Baca bagian ini dulu, lalu `docs/UPGRADE-IMPACT.md` untuk log per fase.
 | Fase 4: dedup dua tahap (ukuran dan waktu dulu, hash bila cocok) | Belum | `src/photos.rs` |
 | Fase 5: HubScreen, HubClient, layar kode pairing | Belum | - |
 | Fase 5: browse `_nex._tcp` di LAN | Belum | `LanDiscovery.kt` hanya mengumumkan `_http._tcp` |
-| Fase 6 sampai 12 | Belum dimulai | - |
+| Fase 6: media (folder `media/`, judul dari nama file, poster dan subtitle pendamping, tiket khusus sesi) | Kode direvisi, belum lolos CI | `src/media.rs`, `src/http/mod.rs`, `tests/media.rs` |
+| Fase 7 sampai 12 | Belum dimulai. Fase 7 menunggu persetujuan Fase 6 | `docs/PHASE-7-PLAN.md` |
 
 ## Keputusan yang masih menunggu pemilik
 

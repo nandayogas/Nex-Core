@@ -102,8 +102,15 @@ Belum dimulai. Menunggu persetujuan per fase.
 - Data lama dipindah ke `pre-restore-<waktu>` (satu salinan terbaru), dan dikembalikan jika pemasangan gagal.
 - Dialog konfirmasi sebelum restore. `allowBackup="false"`.
 
-### Fase 6, Media Server (kode ditulis, belum dikompilasi dan belum diuji)
+### Fase 6, Media Server (revisi, belum dikompilasi di sandbox)
 
-- Tabel baru `media_items`. Route `/api/media/list`, `scan`, `ticket`, `stream` (HTTP Range).
+- Tabel `media_items` (aditif, kolom `title`, `year`, `poster_path`, `subtitle_path` ditambahkan lewat `ALTER TABLE` jika belum ada). Baris lama tetap.
+- Pemindaian hanya membaca folder `media/` di penyimpanan. Folder dibuat otomatis jika belum ada. File di luar folder ini tidak diindeks, dan catatan lama di luar folder itu dibuang saat pemindaian berikutnya. File asli tidak pernah diubah.
+- Judul dan tahun dari nama file: `Judul Film (2019).mp4` menjadi judul "Judul Film" dan tahun 2019. Tanpa tahun, judul sama dengan nama file.
+- Poster dan subtitle berupa file pendamping dengan nama sama: `.jpg`, `.jpeg`, `.png`, `.webp` untuk poster, serta `.srt` atau `.vtt` untuk subtitle. Tidak ada endpoint unggah.
+- Route: `/api/media/list` (pencarian lewat path dan judul), `scan`, `ticket`, `stream` (HTTP Range), `poster`, `subtitle`. `poster` dan `subtitle` memakai tiket yang sama dengan `stream`. SRT diubah ke WebVTT saat disajikan.
+- Tiket hanya dibuat dari sesi login. API token mendapat 403, karena tiket diperiksa lewat daftar sesi. Sebelum revisi ini, tiket dari API token dibuat tetapi tidak pernah bisa dipakai.
+- Tiket tidak tercatat di log aplikasi, karena logger hanya mencatat path. Tiket tetap terlihat di riwayat browser dan berlaku 4 jam. Setelah logout, semua tiket ikut dicabut.
 - Layanan "Media Server" bisa dimatikan. Tab Media di web dan layar Media di Android.
-- Belum ada: metadata judul/artis/durasi, thumbnail, transcoding, pemutar Android untuk HTTPS.
+- Belum ada: durasi, thumbnail otomatis, pengambilan metadata dari internet, transcoding, pemutar Android (pemutaran hanya lewat browser), dan DLNA.
+- Verifikasi: tes unit `parse_title`, `srt_to_vtt`, `poster_mime`, dan migrasi database lama. Tes integrasi `tests/media.rs`. Kompilasi dan tes belum dijalankan di sandbox, karena akses crates.io ditolak. Harus lolos di CI sebelum fase ini dianggap selesai.

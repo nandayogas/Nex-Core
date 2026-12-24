@@ -43,7 +43,14 @@ async fn scan_ticket_and_stream() {
     let _ = fs::remove_dir_all(&root);
     let addr: SocketAddr = format!("127.0.0.1:{PORT}").parse().unwrap();
     let engine = ServerEngine::new(addr).with_storage_root(&root).unwrap();
-    fs::write(engine.storage().root().join("lagu.mp3"), b"0123456789").unwrap();
+    let media = engine.storage().root().join("media");
+    fs::create_dir_all(&media).unwrap();
+    fs::write(media.join("lagu.mp3"), b"0123456789").unwrap();
+    fs::write(media.join("Film Contoh (2019).mp4"), b"VIDEODATA").unwrap();
+    fs::write(media.join("Film Contoh (2019).srt"), "1\n00:00:01,000 --> 00:00:03,500\nHalo\n").unwrap();
+    fs::write(media.join("Film Contoh (2019).jpg"), b"JPGDATA").unwrap();
+    // Di luar folder media: tidak boleh diindeks.
+    fs::write(engine.storage().root().join("luar.mp4"), b"x").unwrap();
     fs::write(engine.storage().root().join("catatan.txt"), b"x").unwrap();
     engine.auth().setup("rahasia123").unwrap();
     let token = engine.auth().login("rahasia123").unwrap();
@@ -53,22 +60,46 @@ async fn scan_ticket_and_stream() {
     assert_eq!(request("GET", "/api/media/list", None, None).await.0, 401);
     let (code, body) = request("POST", "/api/media/scan", t, None).await;
     assert_eq!(code, 200, "{body}");
-    assert!(body.contains("\"found\":1"), "{body}");
+    assert!(body.contains("\"found\":2"), "{body}");
 
-    let id = engine.media().list("audio", "").unwrap()[0].id;
-    let (code, body) = request("POST", &format!("/api/media/ticket?id={id}"), t, None).await;
+    // Judul dan tahun dari nama file, dan pencarian lewat judul.
+    let found = engine.media().list("", "contoh").unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].title, "Film Contoh");
+    assert_eq!(found[0].year, Some(2019));
+    assert_eq!(found[0].poster_path.as_deref(), Some("media/Film Contoh (2019).jpg"));
+    assert_eq!(found[0].subtitle_path.as_deref(), Some("media/Film Contoh (2019).srt"));
+
+    // Audio: stream dengan Range.
+    let audio = engine.media().list("audio", "").unwrap()[0].id;
+    let (code, body) = request("POST", &format!("/api/media/ticket?id={audio}"), t, None).await;
     assert_eq!(code, 200, "{body}");
-    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
-    let url = json["url_path"].as_str().unwrap().to_string();
-
+    let url = serde_json::from_str::<serde_json::Value>(&body).unwrap()["url_path"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert_eq!(request("GET", &url, None, None).await, (200, "0123456789".to_string()));
     assert_eq!(request("GET", &url, None, Some("bytes=2-4")).await, (206, "234".to_string()));
     assert_eq!(request("GET", &url, None, Some("bytes=99-")).await.0, 416);
     assert_eq!(request("GET", "/api/media/stream?ticket=salah", None, None).await.0, 401);
 
-    // Logout mencabut tiket juga.
+    // Video: poster dan subtitle lewat tiket yang sama.
+    let video = found[0].id;
+    let (code, body) = request("POST", &format!("/api/media/ticket?id={video}"), t, None).await;
+    assert_eq!(code, 200, "{body}");
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let poster = json["poster_url"].as_str().unwrap().to_string();
+    let subtitle = json["subtitle_url"].as_str().unwrap().to_string();
+    assert_eq!(request("GET", &poster, None, None).await, (200, "JPGDATA".to_string()));
+    let (code, vtt) = request("GET", &subtitle, None, None).await;
+    assert_eq!(code, 200);
+    assert!(vtt.starts_with("WEBVTT"), "{vtt}");
+    assert!(vtt.contains("00:00:01.000 --> 00:00:03.500"), "{vtt}");
+
+    // Logout mencabut semua tiket.
     engine.auth().logout(&token).unwrap();
     assert_eq!(request("GET", &url, None, None).await.0, 401);
+    assert_eq!(request("GET", &subtitle, None, None).await.0, 401);
 
     engine.stop().await.unwrap();
     let _ = fs::remove_dir_all(&root);

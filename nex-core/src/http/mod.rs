@@ -2018,21 +2018,50 @@ async fn media_scan(_auth: Authed, State(engine): State<ServerEngine>) -> Respon
     }
 }
 
+/// Mencari media dari tiket. Tiket ikut mati kalau sesi pembuatnya dicabut atau habis.
+fn media_from_ticket(
+    engine: &ServerEngine,
+    token: &str,
+) -> Result<crate::media::MediaItem, Response> {
+    let id = match engine.media().ticket(token) {
+        Some((id, session)) if engine.auth().validate(&session) => id,
+        _ => return Err(error_response(StatusCode::UNAUTHORIZED, "tiket tidak berlaku")),
+    };
+    match engine.media().get(id) {
+        Ok(Some(item)) => Ok(item),
+        Ok(None) => Err(error_response(StatusCode::NOT_FOUND, "media tidak ditemukan")),
+        Err(_) => Err(media_db_error()),
+    }
+}
+
 /// Tiket untuk satu file, karena `<video>` tidak bisa mengirim header Authorization.
+/// Tiket hanya terikat ke sesi login. API token tidak bisa membuat tiket, karena
+/// tiket diperiksa lewat daftar sesi.
+/// Balasan juga memuat alamat poster dan subtitle jika file pendampingnya ada.
 async fn media_ticket(
     _auth: Authed,
     State(engine): State<ServerEngine>,
     Query(q): Query<MediaIdQuery>,
     headers: HeaderMap,
 ) -> Response {
-    match engine.media().get(q.id) {
-        Ok(Some(_)) => {}
+    let item = match engine.media().get(q.id) {
+        Ok(Some(item)) => item,
         Ok(None) => return error_response(StatusCode::NOT_FOUND, "media tidak ditemukan"),
         Err(_) => return media_db_error(),
-    }
+    };
     let session = bearer_token(&headers).unwrap_or_default();
+    if !engine.auth().validate(&session) {
+        return error_response(StatusCode::FORBIDDEN, "tiket media hanya untuk sesi login");
+    }
     let ticket = engine.media().issue_ticket(q.id, &session);
-    Json(json!({ "url_path": format!("/api/media/stream?ticket={ticket}") })).into_response()
+    let mut body = json!({ "url_path": format!("/api/media/stream?ticket={ticket}") });
+    if item.poster_path.is_some() {
+        body["poster_url"] = json!(format!("/api/media/poster?ticket={ticket}"));
+    }
+    if item.subtitle_path.is_some() {
+        body["subtitle_url"] = json!(format!("/api/media/subtitle?ticket={ticket}"));
+    }
+    Json(body).into_response()
 }
 
 async fn media_stream(
@@ -2044,15 +2073,9 @@ async fn media_stream(
     use crate::media::ByteRange;
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
-    // Tiket ikut mati kalau sesi pembuatnya dicabut atau habis.
-    let id = match engine.media().ticket(&q.ticket) {
-        Some((id, session)) if engine.auth().validate(&session) => id,
-        _ => return error_response(StatusCode::UNAUTHORIZED, "tiket tidak berlaku"),
-    };
-    let item = match engine.media().get(id) {
-        Ok(Some(i)) => i,
-        Ok(None) => return error_response(StatusCode::NOT_FOUND, "media tidak ditemukan"),
-        Err(_) => return media_db_error(),
+    let item = match media_from_ticket(&engine, &q.ticket) {
+        Ok(item) => item,
+        Err(res) => return res,
     };
     let path = match engine.storage().file_path(&item.path) {
         Ok(p) => p,
@@ -2094,6 +2117,73 @@ async fn media_stream(
             h.insert(CONTENT_RANGE, v);
         }
     }
+    res
+}
+
+/// Poster dari file pendamping `Judul (2019).jpg`. Lewat tiket media yang sama dengan stream.
+async fn media_poster(State(engine): State<ServerEngine>, Query(q): Query<StreamQuery>) -> Response {
+    let item = match media_from_ticket(&engine, &q.ticket) {
+        Ok(item) => item,
+        Err(res) => return res,
+    };
+    let Some(rel) = item.poster_path.as_deref() else {
+        return error_response(StatusCode::NOT_FOUND, "poster tidak ada");
+    };
+    let Some(mime) = crate::media::poster_mime(rel) else {
+        return error_response(StatusCode::NOT_FOUND, "poster tidak ada");
+    };
+    match read_sidecar(&engine, rel).await {
+        Ok(bytes) => sidecar_response(bytes, mime),
+        Err(res) => res,
+    }
+}
+
+/// Subtitle dalam bentuk WebVTT. SRT diubah saat disajikan, file asli tidak diubah.
+async fn media_subtitle(State(engine): State<ServerEngine>, Query(q): Query<StreamQuery>) -> Response {
+    let item = match media_from_ticket(&engine, &q.ticket) {
+        Ok(item) => item,
+        Err(res) => return res,
+    };
+    let Some(rel) = item.subtitle_path.as_deref() else {
+        return error_response(StatusCode::NOT_FOUND, "subtitle tidak ada");
+    };
+    let bytes = match read_sidecar(&engine, rel).await {
+        Ok(bytes) => bytes,
+        Err(res) => return res,
+    };
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    let vtt = if rel.to_ascii_lowercase().ends_with(".srt") {
+        crate::media::srt_to_vtt(&text)
+    } else {
+        text
+    };
+    sidecar_response(vtt.into_bytes(), "text/vtt; charset=utf-8")
+}
+
+/// Membaca file pendamping dengan batas ukuran. Path diperiksa lewat penyimpanan.
+async fn read_sidecar(engine: &ServerEngine, rel: &str) -> Result<Vec<u8>, Response> {
+    let path = engine.storage().file_path(rel).map_err(storage_error)?;
+    let meta = tokio::fs::metadata(&path)
+        .await
+        .map_err(|e| storage_error(StorageError::Io(e.to_string())))?;
+    if meta.len() > crate::media::MAX_SIDECAR_BYTES {
+        return Err(error_response(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "file pendamping terlalu besar",
+        ));
+    }
+    tokio::fs::read(&path)
+        .await
+        .map_err(|e| storage_error(StorageError::Io(e.to_string())))
+}
+
+fn sidecar_response(bytes: Vec<u8>, mime: &'static str) -> Response {
+    use axum::http::header::{CACHE_CONTROL, X_CONTENT_TYPE_OPTIONS};
+    let mut res = Response::new(Body::from(bytes));
+    let h = res.headers_mut();
+    h.insert(CONTENT_TYPE, HeaderValue::from_static(mime));
+    h.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(CACHE_CONTROL, HeaderValue::from_static("private, max-age=300"));
     res
 }
 
@@ -2149,6 +2239,8 @@ pub fn router(engine: ServerEngine) -> Router {
         .route("/api/media/scan", post(media_scan))
         .route("/api/media/ticket", post(media_ticket))
         .route("/api/media/stream", get(media_stream))
+        .route("/api/media/poster", get(media_poster))
+        .route("/api/media/subtitle", get(media_subtitle))
         .route("/api/files", get(files_list))
         .route("/api/storage", get(storage_usage))
         .route("/api/files/upload", post(files_upload))
