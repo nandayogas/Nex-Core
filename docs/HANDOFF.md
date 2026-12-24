@@ -97,3 +97,4 @@ Rincian per item ada di `CHECKLIST.md`.
 
 Lihat `docs/DASHBOARD-REDESIGN.md`. Grafik monitoring selesai di kode, bagian lain belum.
 - Akses cepat dashboard (`DashboardModules.kt`, pemetaan di `MainActivity.kt`): selesai di kode, belum CI. Modul tanpa layar sengaja dilewati.
+- Panel layanan dashboard (`DashboardServices.kt`): selesai di kode, belum CI. Butuh login admin di panel, sama seperti layar lain.

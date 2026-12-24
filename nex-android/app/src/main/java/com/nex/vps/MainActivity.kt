@@ -403,6 +403,7 @@ fun ServerScreen() {
                         onStop = { stopServer() },
                         onRestart = { restartServer() },
                         onOpenModule = { openModule(it) },
+                        apiBase = addr,
                     )
                     if (message.isNotEmpty()) {
                         Text(message, color = NexColors.Danger, style = MaterialTheme.typography.bodyMedium)

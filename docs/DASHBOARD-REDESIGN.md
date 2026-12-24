@@ -1,6 +1,6 @@
 # Redesign Dashboard: Futuristic Control Room
 
-Status: SEBAGIAN. Grafik monitoring dan akses cepat sudah dikerjakan. Bagian lain dari PRD belum.
+Status: SEBAGIAN. Grafik monitoring, akses cepat, dan panel layanan sudah dikerjakan. Header dan ringkasan server belum.
 Dikerjakan: sesi 2026-12-24, berdasarkan keputusan default yang diajukan (lihat bagian Keputusan).
 
 ## Yang sudah dikerjakan (di kode, belum dikompilasi)
@@ -22,6 +22,13 @@ Dikerjakan: sesi 2026-12-24, berdasarkan keputusan default yang diajukan (lihat 
   - Modul yang tidak punya layar (Automation, Intelligence, Recovery) sengaja tidak ditampilkan.
 - `MainActivity.kt`: fungsi `openModule` memetakan kunci modul ke flag layar yang sudah ada (`showFiles`, `showPhotos`, `showMedia`, `showApps`, `showSites`, `showSecurity`) atau tab Network. Kunci tidak dikenal diabaikan.
 
+- `nex-android/app/src/main/java/com/nex/vps/DashboardServices.kt` (baru):
+  - `ServicesPanel`: daftar layanan dari `/api/services`, digabung dengan status `ok`, `down`, atau `stopped` dari `/api/dashboard/health`.
+  - Tombol Nyalakan atau Matikan hanya muncul untuk layanan dengan `toggleable` = true. Backend menentukan daftar ini.
+  - Data hanya diambil saat server berjalan dan setelah admin masuk. Token disimpan di memori layar ini, tidak di disk, sama seperti DevTools dan Web Hosting.
+  - Polling tiap 5 detik. Sesi yang habis (HTTP 401) meminta login ulang.
+- `MainActivity.kt`: meneruskan `apiBase = addr` ke dashboard.
+
 ## Keputusan (usulan default yang dipakai)
 
 - A. Rentang di atas data yang terkumpul: data hanya dari sampel sejak layar dibuka, dan diberi label. Backend tidak diubah.
@@ -41,7 +48,6 @@ Dikerjakan: sesi 2026-12-24, berdasarkan keputusan default yang diajukan (lihat 
 - Header: nama server, ikon notifikasi (badge), dan pintasan pengaturan.
 - Panel ringkasan server dengan health % dan tombol Restart yang sudah ada (perlu keputusan C).
 - Kartu RAM, Storage, dan Network dengan tampilan baru (sekarang memakai `MetricTile` lama).
-- Panel Server Services dari `/api/services` dan `/api/dashboard/health`.
 - Quick access: sudah dikerjakan, lihat bagian di atas. Automation, Intelligence, dan Recovery menunggu layarnya dibuat.
 - Recent activity dari log nyata.
 - Penyesuaian layout tablet untuk grafik baru.
